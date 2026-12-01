@@ -7,7 +7,7 @@ class Journal {
   }
 
   /**
-   * Vérifie que le journal est accessible en écriture et le crée si absent (SPEC_8).
+   * Vérifie que le journal est accessible en écriture et le crée si absent.
    * Lève une erreur si l'écriture est impossible afin de bloquer l'opération métier.
    */
   ensureWritable() {
@@ -25,7 +25,7 @@ class Journal {
 
   /**
    * Lit toutes les entrées valides du journal.
-   * Ignore les lignes corrompues en affichant un avertissement (SPEC_8).
+   * Ignore les lignes corrompues en affichant un avertissement.
    */
   readAll() {
     if (!fs.existsSync(this.filePath)) {
@@ -58,7 +58,7 @@ class Journal {
   }
 
   /**
-   * Ajoute une entrée en fin de fichier historique.jsonl (append-only, section 4.2.4.6).
+   * Ajoute une entrée en fin de fichier historique.jsonl.
    * @param {'import'|'export'|'doublons'} operation
    * @param {string|null} commercial - Renseigné uniquement pour 'import', sinon null
    * @param {string|null} fichier - Nom/chemin du fichier ou null pour 'doublons'
@@ -70,7 +70,7 @@ class Journal {
     const existing = this.readAll();
     const nextId = existing.length > 0 ? Math.max(...existing.map((e) => e.id)) + 1 : 1;
 
-    // Construction avec ordre exact des clés sans espaces (grammaire 4.2.4.6)
+    // Construction avec ordre exact des clés sans espaces (grammaire)
     const entry = {
       id: nextId,
       date: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
@@ -92,9 +92,8 @@ class Journal {
     return entry;
   }
 
-  /**
-   * Formate le tableau de l'historique du plus récent au plus ancien (section 4.2.4.10).
-   */
+  // Formate le tableau de l'historique du plus récent au plus ancien.
+   
   formatTable() {
     const entries = this.readAll().reverse();
     if (entries.length === 0) {
