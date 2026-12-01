@@ -1,1 +1,221 @@
+#!/usr/bin/env node
+
+const path = require('path');
+const { Database } = require('../src/models/Database');
+const { Journal } = require('../src/models/Journal');
+
+// Imports des modules de l'équipe (décommenter au fur et à mesure des merges sur develop)
+// const { verifierFichier } = require('../src/core/validator');
+// const { importerFichiers } = require('../src/services/importerService');
+// const { exporterProspects } = require('../src/services/exporterService');
+// const { rechercherProspects } = require('../src/services/searchService');
+// const { gererDoublons } = require('../src/services/duplicateService');
+// const { genererStats } = require('../src/services/statsService');
+
+const COMMANDES_AIDE = {
+  importer: {
+    usage: 'registre importer <fichier...> [--commercial <nom>]',
+    description: 'Importer des contacts (.vcf) ou un export BaseProspect (.bp).',
+    options: ['--commercial <nom>   Nom du commercial ayant déposé son smartphone'],
+    exemple: 'registre importer contacts_dupont.vcf --commercial Dupont'
+  },
+  exporter: {
+    usage: 'registre exporter [--domaine "<d1,d2>"] [--format vcf|bp] [--sortie <chemin>]',
+    description: 'Exporter des prospects en .vcf ou .bp.',
+    options: [
+      '--domaine "<liste>"  Domaine(s) séparés par une virgule (tous par défaut)',
+      '--format vcf|bp      Format de sortie (vcf par défaut)',
+      '--sortie <chemin>    Fichier de destination'
+    ],
+    exemple: 'registre exporter --domaine "Permanence Téléphonique" --sortie permanence.vcf'
+  },
+  verifier: {
+    usage: 'registre verifier [chemin]',
+    description: 'Vérifier la conformité ABNF d\'un fichier .bp ou .vcf (base.bp par défaut).',
+    options: [],
+    exemple: 'registre verifier BoissonsEtFontaineAEau/prosp_1.bp'
+  },
+  rechercher: {
+    usage: 'registre rechercher [--nom <n>] [--entreprise <e>] [--domaine "<d>"] [--detail]',
+    description: 'Rechercher et consulter des prospects.',
+    options: [
+      '--nom <nom>          Recherche partielle sur le nom',
+      '--entreprise <ent>   Recherche partielle sur l\'entreprise',
+      '--domaine "<dom>"    Filtrage exact par domaine',
+      '--detail             Afficher la fiche complète et la chronologie des contacts'
+    ],
+    exemple: 'registre rechercher --entreprise Staps --detail'
+  },
+  doublons: {
+    usage: 'registre doublons [--lister]',
+    description: 'Détecter et résoudre les doublons de prospects.',
+    options: ['--lister             Afficher les groupes sans modifier la base'],
+    exemple: 'registre doublons --lister'
+  },
+  stats: {
+    usage: 'registre stats [--domaine "<nom>"] [--sortie <dossier>]',
+    description: 'Générer les indicateurs et les graphiques SVG.',
+    options: [
+      '--domaine "<nom>"    Vue détaillée sur un seul domaine',
+      '--sortie <dossier>   Dossier de sortie des fichiers SVG (courant par défaut)'
+    ],
+    exemple: 'registre stats --domaine "Portiques de sécurité"'
+  },
+  historique: {
+    usage: 'registre historique',
+    description: 'Consulter le journal des opérations.',
+    options: [],
+    exemple: 'registre historique'
+  }
+};
+
+function afficherAideGenerale() {
+  console.log('Usage: registre <commande> [options]\n');
+  console.log('Commandes:');
+  console.log('  importer    Importer des contacts (.vcf) ou un export BaseProspect (.bp)');
+  console.log('  exporter    Exporter des prospects en .vcf ou .bp');
+  console.log('  verifier    Vérifier un fichier .bp ou .vcf');
+  console.log('  rechercher  Rechercher et consulter des prospects');
+  console.log('  doublons    Détecter et résoudre les doublons');
+  console.log('  stats       Générer les indicateurs et les graphiques');
+  console.log('  historique  Consulter le journal des opérations\n');
+  console.log('Aide d\'une commande: registre aide <commande>');
+}
+
+function afficherAideCommande(cmd) {
+  const info = COMMANDES_AIDE[cmd];
+  if (!info) {
+    console.error(`Erreur : commande inconnue "${cmd}".`);
+    afficherAideGenerale();
+    process.exit(1);
+  }
+  console.log(`Usage: ${info.usage}`);
+  console.log(info.description);
+  if (info.options.length > 0) {
+    console.log('Options:');
+    info.options.forEach((opt) => console.log(`  ${opt}`));
+  }
+  console.log(`Exemple: ${info.exemple}`);
+}
+
+function parseArgs(argv) {
+  const args = argv.slice(2);
+  if (args.length === 0 || args[0] === '--help' || args[0] === 'aide') {
+    return { command: 'aide', target: args[1] || null };
+  }
+
+  const command = args[0];
+  const rest = args.slice(1);
+
+  if (rest.includes('--help')) {
+    return { command: 'aide', target: command };
+  }
+
+  const options = {};
+  const positionals = [];
+
+  for (let i = 0; i < rest.length; i++) {
+    const token = rest[i];
+    if (token === '--detail' || token === '--lister') {
+      options[token.slice(2)] = true;
+    } else if (
+      ['--commercial', '--domaine', '--format', '--sortie', '--nom', '--entreprise'].includes(token)
+    ) {
+      if (i + 1 >= rest.length || rest[i + 1].startsWith('--')) {
+        throw new Error(`Argument manquant pour l'option ${token}.`);
+      }
+      options[token.slice(2)] = rest[++i];
+    } else if (token.startsWith('--')) {
+      throw new Error(`Option inconnue "${token}".`);
+    } else {
+      positionals.push(token);
+    }
+  }
+
+  return { command, options, positionals };
+}
+
+async function main() {
+  try {
+    const parsed = parseArgs(process.argv);
+
+    if (parsed.command === 'aide') {
+      if (parsed.target) {
+        afficherAideCommande(parsed.target);
+      } else {
+        afficherAideGenerale();
+      }
+      return;
+    }
+
+    if (!COMMANDES_AIDE[parsed.command]) {
+      console.error(`Erreur : commande inconnue "${parsed.command}".`);
+      afficherAideGenerale();
+      process.exit(1);
+    }
+
+    // Initialisation automatique de la base de travail si absente (SPEC_9)
+    const db = new Database();
+    const journal = new Journal();
+    db.initIfNotExists();
+
+    switch (parsed.command) {
+      case 'historique': {
+        console.log(journal.formatTable());
+        break;
+      }
+
+      case 'verifier': {
+        const cible = parsed.positionals[0] || db.filePath;
+        console.log(`Vérification demandée sur : ${cible} (en attente de core/validator.js)`);
+        // const rapport = verifierFichier(cible);
+        break;
+      }
+
+      case 'importer': {
+        if (parsed.positionals.length === 0) {
+          console.error('Erreur : veuillez spécifier au moins un fichier .vcf ou .bp à importer.');
+          afficherAideCommande('importer');
+          process.exit(1);
+        }
+        console.log(`Import demandé : ${parsed.positionals.join(', ')} (en attente de importerService.js)`);
+        // await importerFichiers(db, journal, parsed.positionals, parsed.options);
+        break;
+      }
+
+      case 'exporter': {
+        console.log('Export demandé (en attente de exporterService.js)');
+        // await exporterProspects(db, journal, parsed.options);
+        break;
+      }
+
+      case 'rechercher': {
+        if (!parsed.options.nom && !parsed.options.entreprise && !parsed.options.domaine) {
+          afficherAideCommande('rechercher');
+          process.exit(1);
+        }
+        console.log('Recherche demandée (en attente de searchService.js)');
+        // rechercherProspects(db, parsed.options);
+        break;
+      }
+
+      case 'doublons': {
+        console.log('Gestion des doublons demandée (en attente de duplicateService.js)');
+        // await gererDoublons(db, journal, parsed.options);
+        break;
+      }
+
+      case 'stats': {
+        console.log('Génération des statistiques demandée (en attente de statsService.js)');
+        // await genererStats(db, parsed.options);
+        break;
+      }
+    }
+  } catch (err) {
+    console.error(`Erreur : ${err.message}`);
+    process.exit(1);
+  }
+}
+
+main();
 
