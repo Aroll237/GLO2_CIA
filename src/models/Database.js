@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-// Liste fermée des 13 domaines imposés par le cahier des charges (section 4.2.5)
+// Liste fermée des 13 domaines imposés par le cahier des charges
 const DOMAINES_OFFICIELS = [
   'Nettoyage de locaux',
   'Portiques de sécurité',
@@ -24,7 +24,7 @@ class Database {
   }
 
   /**
-   * Initialise data/base.bp avec les 13 en-têtes de domaines s'il n'existe pas (SPEC_9).
+   * Initialise data/base.bp avec les 13 en-têtes de domaines s'il n'existe pas
    * Return true si le fichier a été créé, false s'il existait déjà.
    */
   initIfNotExists() {
@@ -80,7 +80,7 @@ class Database {
     return blocks.join(CRLF) + CRLF;
   }
 
-  // Écriture atomique sécurisée : écrit dans un fichier temporaire puis renomme (Conseils 5).
+  // Écriture atomique sécurisée : écrit dans un fichier temporaire puis renomme
 
   save(dataByDomaine) {
     const dir = path.dirname(this.filePath);
