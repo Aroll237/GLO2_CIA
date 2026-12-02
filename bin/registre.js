@@ -9,7 +9,7 @@ const { Journal } = require('../src/models/Journal');
 // const { importerFichiers } = require('../src/services/importerService');
 // const { exporterProspects } = require('../src/services/exporterService');
 // const { rechercherProspects } = require('../src/services/searchService');
-// const { gererDoublons } = require('../src/services/duplicateService');
+const { gererDoublons } = require('../src/services/duplicateService');
 // const { genererStats } = require('../src/services/statsService');
 
 const COMMANDES_AIDE = {
@@ -200,8 +200,18 @@ async function main() {
       }
 
       case 'doublons': {
-        console.log('Gestion des doublons demandée (en attente de duplicateService.js)');
-        // await gererDoublons(db, journal, parsed.options);
+        const io = creerIoConsole();
+        try {
+          await lancerDoublons({
+          charger: () => parseBp(db.readRaw()),
+          enregistrer: (fiches) => db.save(db.groupByDomaine(fiches)),
+          journaliser: (entree) => journal.append(entree),
+          verifier: (fiches) => verifierBase(fiches),
+          io
+          }, { lister: Boolean(parsed.options.lister) });
+        } finally {
+            io.fermer();
+          }
         break;
       }
 
