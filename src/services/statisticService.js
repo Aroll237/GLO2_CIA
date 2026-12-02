@@ -2,12 +2,12 @@
 /**
  * SPEC_6 : indicateurs chiffrés + graphiques SVG (vega + vega-lite, sans navigateur ni internet).
  * Les indicateurs comptent les fiches BRUTES (avant gestion des doublons).
- * Modèle de fiche : { domaine, nom, prenom, entreprise, fonction, email, tel1, tel2, remarque }
+ * Modèle de fiche : { domaine, nom, prenom, entreprise, fonction, email, telephone1, telephone2, remarque }
  */
 
-// ============ Outils internes (autonomes : ce fichier n'a besoin d'aucun autre fichier du projet) ============
+// ============ Outils internes ============
 /**
- * ⚠️ VERSION MINIMALE de secours (celle de Clément la remplace).
+ * VERSION MINIMALE de secours (celle de Clément la remplace).
  * Les services de Malik n'utilisent que ces deux fonctions :
  *   normaliserTexte(s)      -> minuscules, sans accents, espaces nettoyés
  *   normaliserTelephone(s)  -> chiffres seulement, +33 devient 0
@@ -95,11 +95,8 @@ function cleRemarque(r) {
 }
 
 
-/**
- * Liste fermée des 13 domaines (cahier des charges 4.2.5).
- * Définie à UN SEUL endroit. Si validator.js exporte déjà cette liste,
- * remplacer les imports de './domaines' par celle de Clément.
- */
+// Liste fermée des 13 domaines (cahier des charges 4.2.5).
+
 const DOMAINES = [
   'Nettoyage de locaux',
   'Portiques de sécurité',
@@ -118,10 +115,11 @@ const DOMAINES = [
 
 
 // ============ Fin des outils internes ============
-const fs = require('node:fs');
-const path = require('node:path');
+const fs = require('fs');
+const path = require('path');
 const vega = require('vega');
 const vl = require('vega-lite');
+const { DOMAINES_OFFICIELS: DOMAINES } = require('../models/Database');
 
 
 /* ------------------------------------------------------------------ */
