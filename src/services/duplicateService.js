@@ -5,7 +5,7 @@
  * Cœur logique INDÉPENDANT de la CLI (SPEC_NF_2) : aucune lecture de fichier ici.
  * La base, le journal et les entrées/sorties sont injectés (voir lancerDoublons).
  *
- * Modèle de fiche : { domaine, nom, prenom, entreprise, fonction, email, tel1, tel2, remarque }
+ * Modèle de fiche : { domaine, nom, prenom, entreprise, fonction, email, telephone1, telephone2, remarque }
  */
 
 // ============ Outils internes (autonomes : ce fichier n'a besoin d'aucun autre fichier du projet) ============
@@ -118,7 +118,7 @@ function cle(fiche) {
     prenom: normaliserTexte(fiche.prenom),
     entreprise: normaliserTexte(fiche.entreprise),
     email: normaliserTexte(fiche.email),
-    tels: [normaliserTelephone(fiche.tel1), normaliserTelephone(fiche.tel2)].filter(Boolean),
+    tels: [normaliserTelephone(fiche.telephone1), normaliserTelephone(fiche.telephone2)].filter(Boolean),
   };
 }
 
@@ -204,13 +204,13 @@ const CHAMPS = [
   { cle: 'entreprise', libelle: 'Entreprise' },
   { cle: 'fonction', libelle: 'Fonction' },
   { cle: 'email', libelle: 'Email' },
-  { cle: 'tel1', libelle: 'Téléphone1' },
-  { cle: 'tel2', libelle: 'Téléphone2' },
+  { cle: 'telephone1', libelle: 'Téléphone1' },
+  { cle: 'telephone2', libelle: 'Téléphone2' },
 ];
 
 const vide = (v) => v === undefined || v === null || String(v).trim() === '';
 const norm = (cleChamp, v) =>
-  cleChamp === 'tel1' || cleChamp === 'tel2' ? normaliserTelephone(v) : normaliserTexte(v);
+  cleChamp === 'telephone1' || cleChamp === 'telephone2' ? normaliserTelephone(v) : normaliserTexte(v);
 
 /* ------------------------------------------------------------------ */
 /* Détection                                                          */
