@@ -1,17 +1,9 @@
 'use strict';
-/**
- * SPEC_5 : détecter et résoudre les doublons de prospects.
- *
- * Cœur logique INDÉPENDANT de la CLI (SPEC_NF_2) : aucune lecture de fichier ici.
- * La base, le journal et les entrées/sorties sont injectés (voir lancerDoublons).
- *
- * Modèle de fiche : { domaine, nom, prenom, entreprise, fonction, email, telephone1, telephone2, remarque }
- */
 
-// ============ Outils internes (autonomes : ce fichier n'a besoin d'aucun autre fichier du projet) ============
+// Outils internes (autonomes : ce fichier n'a besoin d'aucun autre fichier du projet)
 /**
- * ⚠️ VERSION MINIMALE de secours (celle de Clément la remplace).
- * Les services de Malik n'utilisent que ces deux fonctions :
+ * VERSION MINIMALE de secours (celle de Clément la remplace).
+ * Les services n'utilisent que ces deux fonctions :
  *   normaliserTexte(s)      -> minuscules, sans accents, espaces nettoyés
  *   normaliserTelephone(s)  -> chiffres seulement, +33 devient 0
  */
@@ -99,7 +91,7 @@ function cleRemarque(r) {
 
 
 /**
- * Règle "Même prospect" (cahier des charges 4.2.5), commune à SPEC_1 et SPEC_5.
+ * Règle "Même prospect", commune à SPEC_1 et SPEC_5.
  * Deux fiches sont le même prospect si elles ont le même nom ET :
  *  1) même prénom et même email
  *  2) email manquant sur l'une des deux : même prénom et (même téléphone ou même entreprise)
@@ -169,7 +161,7 @@ function regrouper(fiches, { parDomaine = true } = {}) {
     }
     return x;
   };
-  const criterePremier = new Map(); // racine -> premier critère trouvé
+  const criterePremier = new Map();
 
   for (let i = 0; i < fiches.length; i++) {
     for (let j = i + 1; j < fiches.length; j++) {
@@ -212,10 +204,7 @@ const vide = (v) => v === undefined || v === null || String(v).trim() === '';
 const norm = (cleChamp, v) =>
   cleChamp === 'telephone1' || cleChamp === 'telephone2' ? normaliserTelephone(v) : normaliserTexte(v);
 
-/* ------------------------------------------------------------------ */
-/* Détection                                                          */
-/* ------------------------------------------------------------------ */
-
+// Détection
 /**
  * Détecte les groupes de doublons (même domaine) et les signalements
  * (même prospect présent dans des domaines différents, sans fusion).
@@ -240,11 +229,9 @@ function detecter(fiches) {
   return { groupes, signalements };
 }
 
-/* ------------------------------------------------------------------ */
-/* Analyse et fusion d'un groupe                                      */
-/* ------------------------------------------------------------------ */
+// Analyse et fusion d'un groupe                                   
 
-/** Fusionne les remarques de plusieurs fiches : sans doublon, triées par date. */
+// Fusionne les remarques de plusieurs fiches : sans doublon, triées par date.
 function fusionnerRemarques(fichesGroupe) {
   const vues = new Set();
   const toutes = [];
@@ -305,7 +292,7 @@ function analyserGroupe(fichesGroupe) {
   return { refs, proposition, divergences, remarques };
 }
 
-/** Construit la fiche fusionnée (proposition + corrections du responsable). */
+// Construit la fiche fusionnée (proposition + corrections du responsable).
 function fusionnerGroupe(fichesGroupe, corrections = {}) {
   const { proposition, remarques } = analyserGroupe(fichesGroupe);
   return {
@@ -317,9 +304,7 @@ function fusionnerGroupe(fichesGroupe, corrections = {}) {
   };
 }
 
-/* ------------------------------------------------------------------ */
-/* Affichages (4.2.4.7)                                               */
-/* ------------------------------------------------------------------ */
+// Affichage
 
 function lignesDivergences(analyse, corrections = {}) {
   if (!analyse.divergences.length) return [];
@@ -475,7 +460,7 @@ async function lancerDoublons(deps, { lister = false } = {}) {
     }
   }
 
-  // SPEC_8 : si le journal est inaccessible, l'opération est refusée (on journalise AVANT d'écrire la base).
+  // Si le journal est inaccessible, l'opération est refusée (on journalise AVANT d'écrire la base).
   await deps.journaliser({
     operation: 'doublons',
     commercial: null,
@@ -486,7 +471,7 @@ async function lancerDoublons(deps, { lister = false } = {}) {
   return res;
 }
 
-/** Entrées/sorties console prêtes à l'emploi pour bin/registre.js. */
+// Entrées/sorties console prêtes à l'emploi pour bin/registre.js.
 function creerIoConsole() {
   const readline = require('node:readline');
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
