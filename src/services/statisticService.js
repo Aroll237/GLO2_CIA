@@ -5,31 +5,12 @@
  * Modèle de fiche : { domaine, nom, prenom, entreprise, fonction, email, telephone1, telephone2, remarque }
  */
 
-// ============ Outils internes ============
-/**
- * VERSION MINIMALE de secours (celle de Clément la remplace).
- * Les services de Malik n'utilisent que ces deux fonctions :
- *   normaliserTexte(s)      -> minuscules, sans accents, espaces nettoyés
- *   normaliserTelephone(s)  -> chiffres seulement, +33 devient 0
- */
-function normaliserTexte(s) {
-  if (s === null || s === undefined) return '';
-  return String(s)
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+// Import des modules de normalizer
 
-function normaliserTelephone(s) {
-  if (!s) return '';
-  let t = String(s).replace(/[^\d+]/g, '');
-  if (t.startsWith('+33')) t = '0' + t.slice(3);
-  else if (t.startsWith('0033')) t = '0' + t.slice(4);
-  return t;
-}
-
+const {
+  normalizeText: normaliserTexte,
+  normalizePhone: normaliserTelephone
+} = require('../core/normalizer');
 
 /**
  * Outils sur le champ "Remarque" d'une fiche (SPEC_5, SPEC_6, SPEC_7).

@@ -1,29 +1,11 @@
 'use strict';
 
-// Outils internes (autonomes : ce fichier n'a besoin d'aucun autre fichier du projet)
-/**
- * VERSION MINIMALE de secours (celle de Clément la remplace).
- * Les services n'utilisent que ces deux fonctions :
- *   normaliserTexte(s)      -> minuscules, sans accents, espaces nettoyés
- *   normaliserTelephone(s)  -> chiffres seulement, +33 devient 0
- */
-function normaliserTexte(s) {
-  if (s === null || s === undefined) return '';
-  return String(s)
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+// Import des différents modules de normalizer.js
 
-function normaliserTelephone(s) {
-  if (!s) return '';
-  let t = String(s).replace(/[^\d+]/g, '');
-  if (t.startsWith('+33')) t = '0' + t.slice(3);
-  else if (t.startsWith('0033')) t = '0' + t.slice(4);
-  return t;
-}
+const {
+  normalizeText: normaliserTexte,
+  normalizePhone: normaliserTelephone
+} = require('../core/normalizer');
 
 
 /**
