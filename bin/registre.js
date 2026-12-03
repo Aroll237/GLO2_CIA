@@ -4,13 +4,13 @@ const path = require('path');
 const { Database } = require('../src/models/Database');
 const { Journal } = require('../src/models/Journal');
 
-// Imports des modules de l'équipe (décommenter au fur et à mesure des merges sur develop)
+// Imports des modules de l'équipe
 // const { verifierFichier } = require('../src/core/validator');
 // const { importerFichiers } = require('../src/services/importerService');
 // const { exporterProspects } = require('../src/services/exporterService');
 // const { rechercherProspects } = require('../src/services/searchService');
 const { gererDoublons } = require('../src/services/duplicateService');
-// const { genererStats } = require('../src/services/statsService');
+const { genererStats } = require('../src/services/statsService');
 
 const COMMANDES_AIDE = {
   importer: {
@@ -216,12 +216,17 @@ async function main() {
       }
 
       case 'stats': {
-        console.log('Génération des statistiques demandée (en attente de statsService.js)');
-        // await genererStats(db, parsed.options);
+        const fiches = parseBp(db.readRaw());
+        const resultat = await genererStats(fiches, {
+          domaine: parsed.options.domaine,
+          sortie: parsed.options.sortie
+        });
+        resultat.lignes.forEach((ligne) => console.log(ligne));
         break;
+    }
       }
     }
-  } catch (err) {
+   catch (err) {
     console.error(`Erreur : ${err.message}`);
     process.exit(1);
   }
