@@ -1,7 +1,21 @@
+'use strict';
+
+/**
+ * Parseur et validateur de fichiers vCard (.vcf) vers le modèle de fiche prospect du projet.
+ * Gère les versions 2.1, 3.0 et 4.0, le dépliage des lignes (RFC 6350), le décodage
+ * QUOTED-PRINTABLE, ainsi que l'extraction prioritaire des coordonnées professionnelles.
+ */
+
 const { DOMAINES_OFFICIELS } = require('../models/Database');
 const { normalizePhone } = require('./normalizer');
 const { isValidEmail, isValidPhone } = require('./validator');
 
+/**
+ * Décode une chaîne encodée en Quoted-Printable (ex. "=C3=A9" -> "é") en UTF-8.
+ *
+ * @param {string} str - Chaîne brute encodée
+ * @returns {string} Chaîne décodée en UTF-8
+ */
 function decodeQuotedPrintable(str) {
   const bytes = [];
   for (let i = 0; i < str.length; i++) {
@@ -16,6 +30,12 @@ function decodeQuotedPrintable(str) {
   return Buffer.from(bytes).toString('utf8');
 }
 
+/**
+ * Déséchappe les caractères spéciaux vCard (\n, \,, \;, \\).
+ *
+ * @param {string} str
+ * @returns {string}
+ */
 function unescapeVcardText(str) {
   return String(str)
     .replace(/\\n/gi, '\n')
@@ -24,6 +44,12 @@ function unescapeVcardText(str) {
     .replace(/\\\\/g, '\\');
 }
 
+/**
+ * Décode les séquences d'échappement RFC 6868 dans les paramètres vCard (^n, ^', ^^).
+ *
+ * @param {string} str
+ * @returns {string}
+ */
 function decodeParamValue(str) {
   return String(str)
     .replace(/\^n/g, '\n')
@@ -31,6 +57,13 @@ function decodeParamValue(str) {
     .replace(/\^\^/g, '^');
 }
 
+/**
+ * Déplie les lignes continuées sur la ligne suivante (commençant par un espace ou une tabulation,
+ * ou coupées par un '=' final en Quoted-Printable) tout en conservant le numéro de ligne d'origine.
+ *
+ * @param {string} rawContent - Contenu brut du fichier .vcf
+ * @returns {Array<{ lineNum: number, text: string, isQp: boolean }>}
+ */
 function unfoldLines(rawContent) {
   const rawLines = String(rawContent).replace(/\r\n/g, '\n').split('\n');
   const unfolded = [];
@@ -41,10 +74,12 @@ function unfoldLines(rawContent) {
 
     if (unfolded.length > 0) {
       const prev = unfolded[unfolded.length - 1];
+      // Continuation standard RFC (espace ou tabulation en début de ligne)
       if (line.startsWith(' ') || line.startsWith('\t')) {
         prev.text += line.slice(1);
         continue;
       }
+      // Continuation d'une ligne Quoted-Printable terminée par un '=' doux
       if (prev.isQp && prev.text.endsWith('=')) {
         prev.text = prev.text.slice(0, -1) + line;
         continue;
@@ -58,6 +93,13 @@ function unfoldLines(rawContent) {
   return unfolded;
 }
 
+/**
+ * Découpe une chaîne selon un délimiteur (';' ou ',') en ignorant les occurrences échappées par '\'.
+ *
+ * @param {string} str
+ * @param {string} delimiter
+ * @returns {string[]}
+ */
 function splitUnescaped(str, delimiter) {
   const parts = [];
   let current = '';
@@ -85,6 +127,11 @@ function splitUnescaped(str, delimiter) {
   return parts;
 }
 
+/**
+ * Retourne la date du jour au format court "JJ/MM/AA" pour horodater les notes importées sans date.
+ *
+ * @returns {string}
+ */
 function formatTodayShort() {
   const now = new Date();
   const dd = String(now.getDate()).padStart(2, '0');
@@ -93,6 +140,17 @@ function formatTodayShort() {
   return `${dd}/${mm}/${yy}`;
 }
 
+/**
+ * Analyse le contenu d'un fichier .vcf (pouvant contenir une ou plusieurs vCards)
+ * et retourne les fiches extraites ainsi que les éventuelles erreurs de format.
+ *
+ * @param {string} content - Contenu brut du fichier .vcf
+ * @returns {{
+ *   valid: boolean,
+ *   errors: Array<{ line: number, reason: string }>,
+ *   cards: Array<{ fiche: Object, categories: string[], errors: Array<{ line: number, reason: string }> }>
+ * }}
+ */
 function parseVcard(content) {
   const errors = [];
   const cards = [];
@@ -109,6 +167,8 @@ function parseVcard(content) {
     if (text.trim() === '') continue;
 
     const upper = text.trim().toUpperCase();
+
+    // 1. Ouverture d'un bloc BEGIN:VCARD
     if (upper === 'BEGIN:VCARD') {
       if (currentCard !== null) {
         errors.push({ line: lineNum, reason: 'END:VCARD manquant' });
@@ -129,6 +189,7 @@ function parseVcard(content) {
       continue;
     }
 
+    // 2. Clôture d'un bloc END:VCARD et construction de la fiche prospect
     if (upper === 'END:VCARD') {
       if (currentCard === null) {
         errors.push({ line: lineNum, reason: `ligne non reconnue "${text}"` });
@@ -156,6 +217,7 @@ function parseVcard(content) {
       continue;
     }
 
+    // 3. Analyse d'une propriété "PROPRIETE;PARAM1=VAL1:valeur"
     const colonIdx = text.indexOf(':');
     if (colonIdx === -1) {
       errors.push({ line: lineNum, reason: `ligne non reconnue "${text}"` });
@@ -165,12 +227,14 @@ function parseVcard(content) {
     const propPart = text.slice(0, colonIdx);
     let rawValue = text.slice(colonIdx + 1);
 
+    // Retire un éventuel préfixe de groupe Apple/iOS (ex. "item1.TEL" -> "TEL")
     const propSegments = propPart.split(';');
     let propName = propSegments[0].toUpperCase();
     if (propName.includes('.')) {
       propName = propName.split('.').pop();
     }
 
+    // Extraction des paramètres TYPE (WORK, CELL, HOME...) et ENCODING
     const types = [];
     let isQp = false;
     for (let p = 1; p < propSegments.length; p++) {
@@ -198,6 +262,7 @@ function parseVcard(content) {
       rawValue = decodeQuotedPrintable(rawValue);
     }
 
+    // 4. Traitement des propriétés vCard reconnues
     if (propName === 'VERSION') {
       const v = rawValue.trim();
       if (!['2.1', '3.0', '4.0'].includes(v)) {
@@ -207,12 +272,14 @@ function parseVcard(content) {
     } else if (propName === 'FN') {
       currentCard.fn = unescapeVcardText(rawValue).trim();
     } else if (propName === 'N') {
+      // Structure N : Nom;Prénom;AutresPrénoms;Préfixe;Suffixe
       const parts = splitUnescaped(rawValue, ';').map((s) => unescapeVcardText(s).trim());
       currentCard.n = {
         nom: parts[0] || '',
         prenom: parts[1] || ''
       };
     } else if (propName === 'ORG') {
+      // Structure ORG : Entreprise;Service;Sous-service -> on retient l'entreprise principale
       const orgParts = splitUnescaped(rawValue, ';').map((s) => unescapeVcardText(s).trim());
       currentCard.org = orgParts[0] || '';
     } else if (propName === 'TITLE') {
@@ -261,10 +328,17 @@ function parseVcard(content) {
   };
 }
 
+/**
+ * Convertit une carte vCard analysée en objet fiche conforme au modèle interne du projet.
+ *
+ * @param {Object} card - Carte intermédiaire issue de parseVcard
+ * @returns {Object} Fiche prospect normalisée
+ */
 function buildFicheFromCard(card) {
   let nom = '';
   let prenom = '';
 
+  // Priorité au champ structuré N, repli sur le découpage du nom complet FN
   if (card.n && (card.n.nom || card.n.prenom)) {
     nom = card.n.nom;
     prenom = card.n.prenom;
@@ -278,9 +352,11 @@ function buildFicheFromCard(card) {
     }
   }
 
+  // Priorité à l'email professionnel (WORK), sinon le premier email disponible
   const workEmail = card.emails.find((e) => e.types.includes('WORK'));
   const email = workEmail ? workEmail.value : (card.emails[0] ? card.emails[0].value : '');
 
+  // Téléphone 1 : priorité au numéro WORK ; Téléphone 2 : priorité au mobile (CELL) parmi les restants
   let telephone1 = '';
   let telephone2 = '';
   if (card.tels.length > 0) {
@@ -295,17 +371,19 @@ function buildFicheFromCard(card) {
     }
   }
 
+  // Détecte si une catégorie vCard correspond à l'un des 13 domaines officiels
   const knownDomain = card.categories.find((c) => DOMAINES_OFFICIELS.includes(c)) || '';
 
+  // Formate chaque ligne de NOTE au format "JJ/MM/AA - texte" exigé par validator.js
   const today = formatTodayShort();
   const formattedNotes = [];
   for (const noteBlock of card.notes) {
     const subLines = noteBlock.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     for (const sub of subLines) {
-      if (/^\d{2}\/\d{2}\/\d{2}\s*(?::|-)?\s+/.test(sub)) {
+      if (/^\d{2}\/\d{2}\/\d{2}\s*(?::|-)\s+/.test(sub)) {
         formattedNotes.push(sub.replace(/;/g, ','));
       } else {
-        formattedNotes.push(`${today} ${sub.replace(/;/g, ',')}`);
+        formattedNotes.push(`${today} - ${sub.replace(/;/g, ',')}`);
       }
     }
   }

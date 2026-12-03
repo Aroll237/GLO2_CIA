@@ -1,15 +1,42 @@
+'use strict';
+
+/**
+ * Validateur sémantique des champs d'une fiche prospect (SPEC_3 / SPEC_NF_1).
+ * Vérifie les domaines officiels, adresses email, numéros de téléphone, dates et remarques.
+ */
+
 const { DOMAINES_OFFICIELS } = require('../models/Database');
 const { normalizePhone } = require('./normalizer');
 
+/**
+ * Vérifie si un libellé de domaine fait partie des 13 domaines officiels du cahier des charges.
+ *
+ * @param {string} domaine - Libellé du domaine à contrôler
+ * @returns {boolean}
+ */
 function isValidDomain(domaine) {
   return DOMAINES_OFFICIELS.includes(domaine);
 }
 
+/**
+ * Vérifie la validité syntaxique d'une adresse email (partie locale + '@' + domaine avec extension).
+ *
+ * @param {string} email - Adresse email à contrôler
+ * @returns {boolean}
+ */
 function isValidEmail(email) {
   if (!email) return false;
   return /^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(email);
 }
 
+/**
+ * Vérifie la validité d'un numéro de téléphone après normalisation :
+ * - Format national français : 10 chiffres commençant par 0 (ex. 0612345678)
+ * - Format international : '+' suivi de 7 à 15 chiffres (norme E.164)
+ *
+ * @param {string} phone - Numéro brut à contrôler
+ * @returns {boolean}
+ */
 function isValidPhone(phone) {
   if (!phone) return false;
   const normalized = normalizePhone(phone);
@@ -18,6 +45,13 @@ function isValidPhone(phone) {
   return false;
 }
 
+/**
+ * Valide une date au format strict "JJ/MM/AA" (interprétée dans les années 2000)
+ * et contrôle son existence réelle dans le calendrier (ex. rejette le 31/02/25).
+ *
+ * @param {string} dateStr - Chaîne de date au format JJ/MM/AA
+ * @returns {{ valid: boolean, reason?: string }}
+ */
 function validateDate(dateStr) {
   if (!/^\d{2}\/\d{2}\/\d{2}$/.test(dateStr)) {
     return { valid: false, reason: `date "${dateStr}" invalide (JJ/MM/AA attendu)` };
@@ -32,6 +66,7 @@ function validateDate(dateStr) {
     return { valid: false, reason: `date "${dateStr}" inexistante` };
   }
 
+  // Vérifie que JavaScript ne décale pas une date impossible (ex. 30 février -> 2 mars)
   const dateObj = new Date(annee, mois - 1, jour);
   if (
     dateObj.getFullYear() !== annee ||
@@ -44,6 +79,13 @@ function validateDate(dateStr) {
   return { valid: true };
 }
 
+/**
+ * Valide le champ "Remarque" composé d'une ou plusieurs entrées séparées par ';'.
+ * Chaque entrée doit respecter le format "JJ/MM/AA : texte" ou "JJ/MM/AA - texte".
+ *
+ * @param {string} remarqueStr - Contenu complet du champ Remarque
+ * @returns {string[]} Liste des messages d'erreur détectés (tableau vide si valide)
+ */
 function validateRemarques(remarqueStr) {
   const errors = [];
   if (!remarqueStr || remarqueStr.trim() === '') return errors;
@@ -56,6 +98,7 @@ function validateRemarques(remarqueStr) {
       continue;
     }
 
+    // Extrait la date en tête et le séparateur ':' ou '-' entouré d'espaces
     const match = item.match(/^(\S+)\s+(?::|-)\s+(.+)$/);
     if (!match) {
       const dateCandidate = item.split(/\s+/)[0];
@@ -84,3 +127,14 @@ module.exports = {
   validateDate,
   validateRemarques
 };
+
+const fs = require('fs');
+
+function verifierFichier(filePath) {
+  if (!fs.existsSync(filePath)) {
+    return { valid: false, errors: [{ line: 0, reason: `Fichier introuvable : ${filePath}` }], domainCount: 0, ficheCount: 0 };
+  }
+  const { parseBp } = require('./bpParser');
+  const content = fs.readFileSync(filePath, 'utf8');
+  return parseBp(content);
+}
