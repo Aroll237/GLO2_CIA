@@ -94,6 +94,11 @@ class Database {
     fs.writeFileSync(tempPath, content, 'utf8');
     fs.renameSync(tempPath, this.filePath);
   }
+
+  getAllFiches(parseBp) {
+    const { data } = parseBp(this.readRaw());
+    return Object.values(data).flat();
+  }
 }
 
 module.exports = { Database, DOMAINES_OFFICIELS };

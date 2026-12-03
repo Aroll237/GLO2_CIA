@@ -5,7 +5,7 @@ const { Database } = require('../src/models/Database');
 const { Journal } = require('../src/models/Journal');
 
 // Imports des modules de l'équipe
-// const { verifierFichier } = require('../src/core/validator');
+const { verifierFichier } = require('../src/core/validator');
 // const { importerFichiers } = require('../src/services/importerService');
 // const { exporterProspects } = require('../src/services/exporterService');
 // const { rechercherProspects } = require('../src/services/searchService');
@@ -167,8 +167,12 @@ async function main() {
 
       case 'verifier': {
         const cible = parsed.positionals[0] || db.filePath;
-        console.log(`Vérification demandée sur : ${cible} (en attente de core/validator.js)`);
-        // const rapport = verifierFichier(cible);
+        const res = verifierFichier(cible);
+        if (!res.valid) {
+          res.errors.forEach((e) => console.error(`Ligne ${e.line} : ${e.reason}`));
+          process.exit(1);
+        }
+        console.log(`Fichier valide (${res.domainCount} domaines, ${res.ficheCount} fiches).`);
         break;
       }
 
