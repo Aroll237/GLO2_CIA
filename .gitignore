@@ -1,1 +1,15 @@
+# Dépendances Node.js (très lourdes, régénérées via npm install)
+node_modules/
 
+# Fichiers de données d'exécution locale (générés par Database.js et Journal.js)
+data/base.bp
+data/*.tmp*
+data/historique.jsonl
+
+# Fichiers générés lors des tests de commandes (exports et graphiques VegaLite)
+export_*.vcf
+export_*.bp
+visu_*.svg
+
+# Fichiers système macOS
+.DS_Store
