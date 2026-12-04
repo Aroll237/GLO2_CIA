@@ -396,6 +396,14 @@ function desecrireVcard(str) {
   return out;
 }
 
+function decoderParamVcard(str) {
+  return String(str).replace(/\^(n|N|'|\^)/g, (_, ch) => {
+    if (ch === 'n' || ch === 'N') return '\n';
+    if (ch === "'") return '"';
+    return '^';
+  });
+}
+
 function splitNonEchappe(str, delim) {
   const res = [];
   let cur = '';
@@ -520,7 +528,7 @@ function analyserFichierVcard(contenu, now = new Date()) {
           else types.push(param.toUpperCase());
         } else {
           const pName = param.slice(0, eq).toUpperCase();
-          const pVal = param.slice(eq + 1).replace(/^"|"$/g, '');
+          const pVal = decoderParamVcard(param.slice(eq + 1).replace(/^"|"$/g, ''));
           if (pName === 'TYPE') pVal.split(',').forEach((t) => types.push(t.trim().toUpperCase()));
           if (pName === 'ENCODING' && pVal.toUpperCase() === 'QUOTED-PRINTABLE') isQp = true;
         }
@@ -785,13 +793,19 @@ async function importerFichiers(db, journal, fichiers, options = {}) {
   for (const fp of listeFichiers) {
     if (!fp || !fs.existsSync(fp)) {
       const msg = `Erreur : fichier introuvable "${fp}".`;
-      if (!options.silent) afficher(msg);
+      if (!options.silent) {
+        afficher(msg);
+        process.exitCode = 1;
+      }
       return { success: false, aborted: true, message: msg, errors: [{ line: 1, reason: msg }] };
     }
     const ext = path.extname(fp).toLowerCase();
     if (ext !== '.bp' && ext !== '.vcf') {
       const msg = `Erreur : le fichier "${fp}" n'est ni un .bp ni un .vcf.`;
-      if (!options.silent) afficher(msg);
+      if (!options.silent) {
+        afficher(msg);
+        process.exitCode = 1;
+      }
       return { success: false, aborted: true, message: msg, errors: [{ line: 1, reason: msg }] };
     }
     const contenu = fs.readFileSync(fp, 'utf8');
@@ -801,7 +815,10 @@ async function importerFichiers(db, journal, fichiers, options = {}) {
         ...parsed.erreursStructurelles.map((e) => `Ligne ${e.line} : ${e.reason}`),
         `${parsed.erreursStructurelles.length} erreur(s), fichier non valide.`,
       ].join('\n');
-      if (!options.silent) afficher(msg);
+      if (!options.silent) {
+        afficher(msg);
+        process.exitCode = 1;
+      }
       return { success: false, aborted: true, message: msg, errors: parsed.erreursStructurelles };
     }
     analyses.push({ fp, ext, parsed });

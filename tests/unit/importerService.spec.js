@@ -54,6 +54,7 @@ describe('importerService (SPEC_1)', () => {
   });
 
   afterEach(() => {
+    process.exitCode = 0;
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -63,9 +64,13 @@ describe('importerService (SPEC_1)', () => {
   }
 
   it('arrête l’import sur fichier introuvable ou erreur structurelle (.bp sans END)', async () => {
-    const rMissing = await importerFichiers(fakeDb, fakeJournal, [path.join(tmpDir, 'nope.bp')], { silent: true });
+    const rMissing = await importerFichiers(fakeDb, fakeJournal, [path.join(tmpDir, 'nope.bp')], {
+      output: () => {},
+    });
     expect(rMissing.success).toBe(false);
     expect(rMissing.aborted).toBe(true);
+    expect(process.exitCode).toBe(1);
+    process.exitCode = 0;
 
     const badBp = path.join(tmpDir, 'bad.bp');
     fs.writeFileSync(badBp, '### Domaine : Transport\nNom : Test\n', 'utf8');
@@ -75,10 +80,43 @@ describe('importerService (SPEC_1)', () => {
     expect(journalEntries.length).toBe(0);
   });
 
-  it('importe BoissonsEtFontaineAEau/prosp_1.bp', async () => {
-    const fixture = path.resolve(
-      __dirname,
-      '../fixtures/data_SujetB/BoissonsEtFontaineAEau/prosp_1.bp'
+  it('importe un fichier .bp complet avec doublon et refus', async () => {
+    const fixture = path.join(tmpDir, 'prosp_1.bp');
+    fs.writeFileSync(
+      fixture,
+      [
+        '### Domaine : Boissons et fontaine à eau',
+        'Nom : Alberti',
+        'Prénom : Alexandre',
+        'Entreprise : ClearWater',
+        'Fonction : Commercial',
+        'Email : albertia@clearwater.fr',
+        'Téléphone1 : 0998099877',
+        "Remarque : 12/10/25 : Relancer, souhaite intégrer l'annuaire.",
+        'Nom : Smith',
+        'Prénom : Dan',
+        'Entreprise : Sodexim',
+        'Fonction : Conseiller clientèle',
+        'Email : smithd@centre.fr',
+        'Téléphone1 : 0612001133',
+        'Remarque : 12/04/23 - OK, transfert service contrat; 20/05/23 - Contrat',
+        'Nom : Snok',
+        'Prénom : Jim',
+        'Entreprise : Sodexim',
+        'Fonction : Conseiller clientèle',
+        'Email : jsnok@centre.fr',
+        'Téléphone1 : 06127269911',
+        'Remarque :',
+        'Nom : Smith',
+        'Prénom : Dan',
+        'Entreprise : Sodexim',
+        'Fonction : Conseiller clientèle',
+        'Email : smithd@centre.fr',
+        'Téléphone1 : 0612001133',
+        'Remarque : 18/11/22 - en discussion',
+        'END',
+      ].join('\r\n'),
+      'utf8'
     );
     const res = await importerFichiers(fakeDb, fakeJournal, [fixture], {
       commercial: 'Dupont',
