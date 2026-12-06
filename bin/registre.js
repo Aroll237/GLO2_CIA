@@ -6,9 +6,9 @@ const { Journal } = require('../src/models/Journal');
 
 // Imports des modules de l'équipe (Clement,Ilias,Malik)
 const { verifierFichier } = require('../src/core/validator');
-// const { importerFichiers } = require('../src/services/importerService');
-// const { exporterProspects } = require('../src/services/exporterService');
-// const { rechercherProspects } = require('../src/services/searchService');
+const { importerFichiers } = require('../src/services/importerService');
+const { exporterProspects } = require('../src/services/exporterService');
+const { rechercherProspects } = require('../src/services/searchService');
 const { gererDoublons } = require('../src/services/duplicateService');
 const { genererStats } = require('../src/services/statsService');
 
