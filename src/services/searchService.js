@@ -1,5 +1,13 @@
 'use strict';
 
+/**
+ * Service de recherche multicritères des prospects (SPEC_4).
+ * Permet de filtrer les fiches par nom, entreprise et/ou domaine(s) officiel(s),
+ * puis d'afficher les résultats soit sous forme de tableau synthétique, soit en vue
+ * détaillée avec l'historique chronologique des échanges.
+ */
+
+// Liste de secours des 13 domaines officiels si Database.js n'est pas accessible
 const DOMAINES_PAR_DEFAUT = [
   'Nettoyage de locaux',
   'Portiques de sécurité',
@@ -16,6 +24,12 @@ const DOMAINES_PAR_DEFAUT = [
   'Imprimante Multifonction & Photocopieur',
 ];
 
+/**
+ * Tente de charger un module optionnel sans faire planter le service s'il est absent (tests unitaires).
+ *
+ * @param {string} chemin - Chemin relatif vers le module
+ * @returns {Object|null}
+ */
 function chargerOptionnel(chemin) {
   try {
     return require(chemin);
@@ -24,6 +38,11 @@ function chargerOptionnel(chemin) {
   }
 }
 
+/**
+ * Retourne la liste officielle des 13 domaines depuis Database.js (ou le repli par défaut).
+ *
+ * @returns {string[]}
+ */
 function getDomaines() {
   const dbMod = chargerOptionnel('../models/Database');
   if (dbMod && Array.isArray(dbMod.DOMAINES_OFFICIELS) && dbMod.DOMAINES_OFFICIELS.length === 13) {
@@ -32,6 +51,13 @@ function getDomaines() {
   return DOMAINES_PAR_DEFAUT;
 }
 
+/**
+ * Normalise une chaîne (suppression des accents, mise en minuscules, espaces réduits)
+ * pour effectuer des recherches insensibles à la casse et aux accents.
+ *
+ * @param {*} valeur
+ * @returns {string}
+ */
 function normaliserTexte(valeur) {
   const normMod = chargerOptionnel('../core/normalizer');
   if (normMod && typeof normMod.normalizeText === 'function') {
@@ -46,6 +72,12 @@ function normaliserTexte(valeur) {
     .trim();
 }
 
+/**
+ * Parseur de secours pour extraire les fiches depuis le contenu brut d'un fichier .bp.
+ *
+ * @param {string} contenu
+ * @returns {Object[]}
+ */
 function lireFichesDepuisBpBrut(contenu) {
   const lignes = String(contenu || '')
     .replace(/^\uFEFF/, '')
@@ -115,11 +147,28 @@ function lireFichesDepuisBpBrut(contenu) {
   return fiches;
 }
 
+/**
+ * Charge l'ensemble des fiches depuis les options injectées, le parseur officiel ou Database.
+ *
+ * @param {Object} db - Instance de Database
+ * @param {Object} [options={}]
+ * @returns {Object[]}
+ */
 function chargerFiches(db, options = {}) {
   if (Array.isArray(options.fiches)) return options.fiches;
   if (!db) return [];
+
+  // Utilise en priorité le helper getAllFiches + bpParser s'ils sont disponibles
+  const bpMod = chargerOptionnel('../core/bpParser');
+  if (typeof db.getAllFiches === 'function' && bpMod && typeof bpMod.parseBp === 'function') {
+    return db.getAllFiches(bpMod.parseBp);
+  }
   if (typeof db.readRaw === 'function') {
-    return lireFichesDepuisBpBrut(db.readRaw());
+    const raw = db.readRaw();
+    if (bpMod && typeof bpMod.parseBp === 'function') {
+      return Object.values(bpMod.parseBp(raw).data).flat();
+    }
+    return lireFichesDepuisBpBrut(raw);
   }
   if (typeof db.load === 'function') {
     const res = db.load();
@@ -129,6 +178,13 @@ function chargerFiches(db, options = {}) {
   return [];
 }
 
+/**
+ * Vérifie qu'au moins un critère (--nom, --entreprise ou --domaine) est fourni
+ * et que tous les domaines demandés appartiennent aux 13 domaines officiels.
+ *
+ * @param {Object} [options={}]
+ * @returns {{ nom: string, entreprise: string, domaines: string[], detail: boolean }}
+ */
 function validerCriteres(options = {}) {
   const DOMAINES = getDomaines();
   const nom = typeof options.nom === 'string' ? options.nom.trim() : '';
@@ -169,6 +225,14 @@ function validerCriteres(options = {}) {
   };
 }
 
+/**
+ * Filtre les prospects en combinant les critères par ET logique (sous-chaîne insensible à la casse/accents
+ * pour nom et entreprise, correspondance exacte pour le domaine) et trie par nom puis prénom.
+ *
+ * @param {Object[]} fiches
+ * @param {Object} criteres
+ * @returns {Object[]}
+ */
 function filtrerProspects(fiches, criteres) {
   const valides = validerCriteres(criteres);
   const normNom = valides.nom ? normaliserTexte(valides.nom) : '';
@@ -188,6 +252,12 @@ function filtrerProspects(fiches, criteres) {
     });
 }
 
+/**
+ * Convertit une date au format "JJ/MM/AA" en objet complet ("JJ/MM/AAAA" + timestamp UTC).
+ *
+ * @param {string} dateStr
+ * @returns {{ date: string, dateLongue: string, timestamp: number }|null}
+ */
 function parserDateCourte(dateStr) {
   const m = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(String(dateStr || '').trim());
   if (!m) return null;
@@ -205,6 +275,12 @@ function parserDateCourte(dateStr) {
   };
 }
 
+/**
+ * Extrait les remarques d'une fiche et les trie par ordre antéchronologique (du plus récent au plus ancien).
+ *
+ * @param {Object} fiche
+ * @returns {Array<{ date: string, dateLongue: string, timestamp: number, texte: string }>}
+ */
 function extraireHistorique(fiche) {
   if (!fiche) return [];
   const items = [];
@@ -236,6 +312,12 @@ function extraireHistorique(fiche) {
     .map(({ date, dateLongue, timestamp, texte }) => ({ date, dateLongue, timestamp, texte }));
 }
 
+/**
+ * Construit une chronologie globale fusionnée des échanges lorsque plusieurs prospects sont trouvés (≥ 2).
+ *
+ * @param {Object[]} fiches
+ * @returns {Object[]}
+ */
 function construireChronologie(fiches) {
   if (!Array.isArray(fiches) || fiches.length < 2) return [];
   const entrees = [];
@@ -268,6 +350,12 @@ function construireChronologie(fiches) {
     }));
 }
 
+/**
+ * Formate les résultats de recherche en tableau texte aligné (mode par défaut).
+ *
+ * @param {Object[]} resultats
+ * @returns {string}
+ */
 function formaterTableau(resultats) {
   if (!Array.isArray(resultats) || resultats.length === 0) {
     return 'Aucun prospect trouvé.';
@@ -299,6 +387,13 @@ function formaterTableau(resultats) {
   ].join('\n');
 }
 
+/**
+ * Formate les fiches complètes avec leur historique de contacts (mode --detail).
+ * Ajoute une chronologie globale en bas si au moins 2 prospects sont retournés.
+ *
+ * @param {Object[]} resultats
+ * @returns {string}
+ */
 function formaterDetail(resultats) {
   if (!Array.isArray(resultats) || resultats.length === 0) {
     return 'Aucun prospect trouvé.';
@@ -350,6 +445,13 @@ function formaterDetail(resultats) {
   return blocs.join('\n\n');
 }
 
+/**
+ * Point d'entrée principal de la commande "registre rechercher".
+ *
+ * @param {Object} db - Instance Database
+ * @param {Object} [options={}] - Critères de recherche et options d'affichage
+ * @returns {{ count: number, results: Object[], chronology: Object[], output: string }}
+ */
 function rechercherProspects(db, options = {}) {
   const criteres = validerCriteres(options);
   const fiches = chargerFiches(db, options);
