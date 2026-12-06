@@ -1,9 +1,16 @@
 'use strict';
 
+/**
+ * Service d'importation des fichiers prospects (.bp et .vcf) vers la base de travail.
+ * Gère le contrôle préalable des fichiers, l'attribution interactive des domaines manquants,
+ * la détection et résolution de doublons à l'importation, la sauvegarde et la journalisation.
+ */
+
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 
+// Liste de secours des 13 domaines officiels si Database.js n'est pas accessible
 const DOMAINES_PAR_DEFAUT = [
   'Nettoyage de locaux',
   'Portiques de sécurité',
@@ -20,6 +27,7 @@ const DOMAINES_PAR_DEFAUT = [
   'Imprimante Multifonction & Photocopieur',
 ];
 
+// Champs comparés et modifiables lors de la fusion interactive de deux fiches doublons
 const CHAMPS_FUSION = [
   { cle: 'nom', libelle: 'Nom', obligatoire: true, type: 'texte' },
   { cle: 'prenom', libelle: 'Prénom', obligatoire: false, type: 'texte' },
@@ -30,6 +38,12 @@ const CHAMPS_FUSION = [
   { cle: 'telephone2', libelle: 'Téléphone2', obligatoire: false, type: 'tel' },
 ];
 
+/**
+ * Tente de charger un module externe sans bloquer l'exécution s'il est absent (tests unitaires).
+ *
+ * @param {string} chemin - Chemin relatif vers le module
+ * @returns {Object|null}
+ */
 function chargerOptionnel(chemin) {
   try {
     return require(chemin);
@@ -38,6 +52,11 @@ function chargerOptionnel(chemin) {
   }
 }
 
+/**
+ * Retourne la liste officielle des 13 domaines depuis Database.js (ou la liste de secours).
+ *
+ * @returns {string[]}
+ */
 function getDomaines() {
   const dbMod = chargerOptionnel('../models/Database');
   if (dbMod && Array.isArray(dbMod.DOMAINES_OFFICIELS) && dbMod.DOMAINES_OFFICIELS.length === 13) {
@@ -46,6 +65,13 @@ function getDomaines() {
   return DOMAINES_PAR_DEFAUT;
 }
 
+/**
+ * Normalise une chaîne de texte (suppression des accents, minuscules, espaces réduits).
+ * Délègue à normalizer.js si disponible.
+ *
+ * @param {string} str
+ * @returns {string}
+ */
 function normaliserTexte(str) {
   const normMod = chargerOptionnel('../core/normalizer');
   if (normMod && typeof normMod.normalizeText === 'function') {
@@ -60,6 +86,13 @@ function normaliserTexte(str) {
     .trim();
 }
 
+/**
+ * Normalise un numéro de téléphone (retrait de "tel:", conversion +33 -> 0...).
+ * Délègue à normalizer.js si disponible.
+ *
+ * @param {string} tel
+ * @returns {string}
+ */
 function normaliserTelephone(tel) {
   const normMod = chargerOptionnel('../core/normalizer');
   if (normMod && typeof normMod.normalizePhone === 'function') {
@@ -79,14 +112,32 @@ function normaliserTelephone(tel) {
   return chiffres;
 }
 
+/**
+ * Extrait uniquement les chiffres d'un numéro normalisé pour comparer deux téléphones.
+ *
+ * @param {string} tel
+ * @returns {string}
+ */
 function normaliserTelPourComparaison(tel) {
   return normaliserTelephone(tel).replace(/\D/g, '');
 }
 
+/**
+ * Vérifie si un domaine fait partie des 13 domaines officiels.
+ *
+ * @param {string} domaine
+ * @returns {boolean}
+ */
 function estDomaineValide(domaine) {
   return getDomaines().includes(domaine);
 }
 
+/**
+ * Valide le format d'une adresse email (via validator.js si disponible).
+ *
+ * @param {string} email
+ * @returns {boolean}
+ */
 function estEmailValide(email) {
   const valMod = chargerOptionnel('../core/validator');
   if (valMod && typeof valMod.isValidEmail === 'function') {
@@ -95,11 +146,23 @@ function estEmailValide(email) {
   return /^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(String(email || ''));
 }
 
+/**
+ * Valide un numéro de téléphone après normalisation (10 chiffres français ou format E.164).
+ *
+ * @param {string} tel
+ * @returns {boolean}
+ */
 function estTelephoneValide(tel) {
   const norm = normaliserTelephone(tel);
   return /^0\d{9}$/.test(norm) || /^\+[1-9]\d{6,14}$/.test(norm);
 }
 
+/**
+ * Valide une date au format strict JJ/MM/AA et retourne son timestamp UTC pour comparer l'ancienneté.
+ *
+ * @param {string} dateStr
+ * @returns {{ valid: boolean, reason?: string, raw?: string, dateLongue?: string, timestamp?: number }}
+ */
 function validerDateCourte(dateStr) {
   const str = String(dateStr || '').trim();
   const m = /^(\d{2})\/(\d{2})\/(\d{2})$/.exec(str);
@@ -121,11 +184,23 @@ function validerDateCourte(dateStr) {
   };
 }
 
+/**
+ * Retourne la date du jour au format JJ/MM/AA pour horodater les notes vCard sans date.
+ *
+ * @param {Date} [now=new Date()]
+ * @returns {string}
+ */
 function dateDuJourCourte(now = new Date()) {
   const pad = (n) => String(n).padStart(2, '0');
   return `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${String(now.getFullYear()).slice(-2)}`;
 }
 
+/**
+ * Découpe et valide le champ remarque ("JJ/MM/AA - texte; ...") en objets datés exploitables.
+ *
+ * @param {string} remarqueStr
+ * @returns {{ remarques: Object[], erreurs: string[] }}
+ */
 function parserRemarques(remarqueStr) {
   const remarques = [];
   const erreurs = [];
@@ -161,12 +236,25 @@ function parserRemarques(remarqueStr) {
   return { remarques, erreurs };
 }
 
+/**
+ * Retourne la remarque la plus récente d'une fiche afin d'arbitrer les conflits de fusion.
+ *
+ * @param {Object} fiche
+ * @returns {Object|null}
+ */
 function dateReferenceFiche(fiche) {
   const { remarques } = parserRemarques(fiche.remarque);
   if (remarques.length === 0) return null;
   return remarques.reduce((best, r) => (!best || r.timestamp > best.timestamp ? r : best), null);
 }
 
+/**
+ * Fusionne les remarques de deux fiches sans doublons et les trie par ordre chronologique.
+ *
+ * @param {string} remarqueA
+ * @param {string} remarqueB
+ * @returns {{ liste: Object[], chaine: string }}
+ */
 function fusionnerRemarques(remarqueA, remarqueB) {
   const listeA = parserRemarques(remarqueA).remarques;
   const listeB = parserRemarques(remarqueB).remarques;
@@ -188,6 +276,16 @@ function fusionnerRemarques(remarqueA, remarqueB) {
   };
 }
 
+/**
+ * Détermine si deux fiches désignent le même prospect selon les critères de SPEC_5
+ * (aligné avec matcher.js et duplicateService.js) :
+ * - Même nom + prénom + email
+ * - Ou (si un email manque) même nom + prénom + téléphone (ou entreprise)
+ *
+ * @param {Object} f1
+ * @param {Object} f2
+ * @returns {{ match: boolean, critere: string|null }}
+ */
 function memeProspect(f1, f2) {
   const nom1 = normaliserTexte(f1.nom);
   const nom2 = normaliserTexte(f2.nom);
@@ -219,12 +317,25 @@ function memeProspect(f1, f2) {
   return { match: false, critere: null };
 }
 
+/**
+ * Découpe le contenu brut en lignes (suppression du BOM UTF-8 et normalisation CRLF/LF).
+ *
+ * @param {string} contenu
+ * @returns {string[]}
+ */
 function decouperLignes(contenu) {
   const lignes = String(contenu || '').replace(/^\uFEFF/, '').split(/\r\n|\n/);
   if (lignes.length > 0 && lignes[lignes.length - 1] === '') lignes.pop();
   return lignes;
 }
 
+/**
+ * Vérifie les contraintes métier de chaque champ d'une fiche avant son intégration.
+ *
+ * @param {Object} fiche
+ * @param {number} [ligneDebut=1]
+ * @returns {Array<{ line: number, reason: string }>}
+ */
 function validerValeursFiche(fiche, ligneDebut = 1) {
   const erreurs = [];
   if (!fiche.domaine || !estDomaineValide(fiche.domaine)) {
@@ -259,6 +370,13 @@ function validerValeursFiche(fiche, ligneDebut = 1) {
   return erreurs;
 }
 
+/**
+ * Analyse un fichier .bp en séparant les erreurs structurelles bloquantes (fichier rejeté)
+ * des erreurs de contenu par fiche (fiche refusée individuellement).
+ *
+ * @param {string} contenu
+ * @returns {{ erreursStructurelles: Object[], enregistrements: Object[] }}
+ */
 function analyserFichierBp(contenu) {
   const lignes = decouperLignes(contenu);
   const erreursStructurelles = [];
@@ -370,6 +488,12 @@ function analyserFichierBp(contenu) {
   return { erreursStructurelles, enregistrements };
 }
 
+/**
+ * Décode une chaîne Quoted-Printable (=XX) vers UTF-8.
+ *
+ * @param {string} str
+ * @returns {string}
+ */
 function decoderQuotedPrintableUtf8(str) {
   const bytes = [];
   for (let i = 0; i < str.length; i += 1) {
@@ -383,6 +507,12 @@ function decoderQuotedPrintableUtf8(str) {
   return Buffer.from(bytes).toString('utf8');
 }
 
+/**
+ * Déséchappe les séquences spéciales vCard (\n, \\, \,, \;).
+ *
+ * @param {string} str
+ * @returns {string}
+ */
 function desecrireVcard(str) {
   let out = '';
   for (let i = 0; i < str.length; i += 1) {
@@ -396,6 +526,12 @@ function desecrireVcard(str) {
   return out;
 }
 
+/**
+ * Décode les caractères échappés RFC 6868 dans les paramètres de propriétés vCard.
+ *
+ * @param {string} str
+ * @returns {string}
+ */
 function decoderParamVcard(str) {
   return String(str).replace(/\^(n|N|'|\^)/g, (_, ch) => {
     if (ch === 'n' || ch === 'N') return '\n';
@@ -404,6 +540,13 @@ function decoderParamVcard(str) {
   });
 }
 
+/**
+ * Découpe une chaîne vCard selon un délimiteur en ignorant les occurrences précédées d'un '\'.
+ *
+ * @param {string} str
+ * @param {string} delim
+ * @returns {string[]}
+ */
 function splitNonEchappe(str, delim) {
   const res = [];
   let cur = '';
@@ -422,6 +565,12 @@ function splitNonEchappe(str, delim) {
   return res;
 }
 
+/**
+ * Déplie les lignes continuées RFC 6350 et Quoted-Printable d'un fichier .vcf.
+ *
+ * @param {string} contenu
+ * @returns {Array<{ text: string, line: number }>}
+ */
 function deplierVcard(contenu) {
   const brutes = decouperLignes(contenu);
   const depliees = [];
@@ -447,6 +596,13 @@ function deplierVcard(contenu) {
   return depliees;
 }
 
+/**
+ * Analyse un fichier vCard (.vcf) et extrait chaque carte avec ses erreurs individuelles.
+ *
+ * @param {string} contenu
+ * @param {Date} [now=new Date()]
+ * @returns {{ erreursStructurelles: Object[], cartes: Object[] }}
+ */
 function analyserFichierVcard(contenu, now = new Date()) {
   const lignes = deplierVcard(contenu);
   const erreursStructurelles = [];
@@ -572,6 +728,7 @@ function analyserFichierVcard(contenu, now = new Date()) {
     if (!hasFN) erreursCarte.push({ line: startLine, reason: 'champ FN manquant' });
     if (!hasN) erreursCarte.push({ line: startLine, reason: 'champ N manquant' });
 
+    // Sélectionne l'email WORK en priorité, sinon le premier email disponible
     let email = '';
     if (emails.length > 0) {
       const choisi = emails.find((e) => e.types.includes('WORK')) || emails[0];
@@ -581,6 +738,7 @@ function analyserFichierVcard(contenu, now = new Date()) {
       }
     }
 
+    // Sélectionne Téléphone1 (WORK prioritaire) et Téléphone2 (CELL prioritaire parmi les restants)
     let telephone1 = '';
     let telephone2 = '';
     if (tels.length > 0) {
@@ -601,6 +759,7 @@ function analyserFichierVcard(contenu, now = new Date()) {
       }
     }
 
+    // Convertit chaque ligne NOTE en remarque datée "JJ/MM/AA - texte"
     const remParts = [];
     for (const n of notes) {
       for (const l of n.val.split(/\r\n|\n/)) {
@@ -647,6 +806,14 @@ function analyserFichierVcard(contenu, now = new Date()) {
   return { erreursStructurelles, cartes };
 }
 
+/**
+ * Compare deux fiches doublons, complète automatiquement les champs manquants
+ * et identifie les champs en conflit en proposant la valeur de la fiche la plus récente.
+ *
+ * @param {Object} existante
+ * @param {Object} entrante
+ * @returns {Object} Résultat de l'analyse de fusion
+ */
 function analyserFusion(existante, entrante) {
   const d1 = dateReferenceFiche(existante);
   const d2 = dateReferenceFiche(entrante);
@@ -690,10 +857,24 @@ function analyserFusion(existante, entrante) {
   };
 }
 
+/**
+ * Construit le libellé d'affichage "Nom Prénom" d'une fiche.
+ *
+ * @param {Object} fiche
+ * @param {string} [fallbackFn='']
+ * @returns {string}
+ */
 function libelleContact(fiche, fallbackFn = '') {
   return [fiche.nom, fiche.prenom].filter(Boolean).join(' ').trim() || fallbackFn || '(sans nom)';
 }
 
+/**
+ * Formate le menu numéroté (1..13) affiché à l'utilisateur lorsqu'une vCard n'a pas de domaine.
+ *
+ * @param {Object} fiche
+ * @param {string} [fallbackFn='']
+ * @returns {string}
+ */
 function formaterQuestionDomaine(fiche, fallbackFn = '') {
   const DOMAINES = getDomaines();
   const lignes = [
@@ -703,6 +884,15 @@ function formaterQuestionDomaine(fiche, fallbackFn = '') {
   return lignes.join('\n');
 }
 
+/**
+ * Formate le récapitulatif d'un conflit de doublon détecté lors de l'importation.
+ *
+ * @param {Object} existante
+ * @param {Object} entrante
+ * @param {string} critere
+ * @param {Object} analyse
+ * @returns {string}
+ */
 function formaterConflit(existante, entrante, critere, analyse) {
   const l1 = `${libelleContact(existante)} - ${existante.entreprise || '(aucune entreprise)'}`;
   const l2 = `${libelleContact(entrante)} - ${entrante.entreprise || '(aucune entreprise)'}`;
@@ -719,6 +909,12 @@ function formaterConflit(existante, entrante, critere, analyse) {
   return lignes.join('\n');
 }
 
+/**
+ * Formate le bilan final affiché après l'importation d'un ou plusieurs fichiers.
+ *
+ * @param {Object} stats
+ * @returns {string}
+ */
 function formaterResumeImport(stats) {
   const lignes = [
     `${stats.lus} contacts lus : ${stats.ajoutes} ajoutés, ${stats.completes} complétés, ${stats.ignores} ignorés, ${stats.refuses} refusés`,
@@ -733,6 +929,12 @@ function formaterResumeImport(stats) {
   return lignes.join('\n');
 }
 
+/**
+ * Regroupe une liste plate de fiches par domaine officiel au format attendu par db.save().
+ *
+ * @param {Object[]} fiches
+ * @returns {Object.<string, Object[]>}
+ */
 function grouperParDomaine(fiches) {
   const data = {};
   for (const d of getDomaines()) data[d] = [];
@@ -743,6 +945,12 @@ function grouperParDomaine(fiches) {
   return data;
 }
 
+/**
+ * Charge l'ensemble des fiches existantes depuis l'instance Database en une liste plate.
+ *
+ * @param {Object} db
+ * @returns {Object[]}
+ */
 function chargerBaseEnListe(db) {
   if (!db) return [];
   if (typeof db.readRaw === 'function') {
@@ -757,6 +965,11 @@ function chargerBaseEnListe(db) {
   return [];
 }
 
+/**
+ * Crée une interface readline console réutilisable pour les interactions CLI.
+ *
+ * @returns {{ ask: Function, close: Function }}
+ */
 function creerPrompteurConsole() {
   let rl = null;
   return {
@@ -771,6 +984,17 @@ function creerPrompteurConsole() {
   };
 }
 
+/**
+ * Point d'entrée principal de la commande "registre importer".
+ * Vérifie tous les fichiers avant modification (transactionnel), intègre les fiches valides,
+ * gère les doublons interactivement, sauvegarde la base et journalise chaque fichier importé.
+ *
+ * @param {Object} db - Instance Database
+ * @param {Object} journal - Instance Journal
+ * @param {string|string[]} fichiers - Chemin(s) vers les fichiers .bp ou .vcf à importer
+ * @param {Object} [options={}]
+ * @returns {Promise<Object>}
+ */
 async function importerFichiers(db, journal, fichiers, options = {}) {
   const listeFichiers = Array.isArray(fichiers) ? fichiers : [fichiers];
   const now = options.now instanceof Date ? options.now : new Date();
@@ -789,6 +1013,7 @@ async function importerFichiers(db, journal, fichiers, options = {}) {
         ? () => {}
         : console.log;
 
+  // Étape 1 : Contrôle préalable de tous les fichiers (aucune modification si un fichier est invalide)
   const analyses = [];
   for (const fp of listeFichiers) {
     if (!fp || !fs.existsSync(fp)) {
@@ -824,6 +1049,7 @@ async function importerFichiers(db, journal, fichiers, options = {}) {
     analyses.push({ fp, ext, parsed });
   }
 
+  // Vérifie que le journal est accessible en écriture avant de modifier la base
   if (journal && typeof journal.ensureWritable === 'function') {
     journal.ensureWritable();
   }
@@ -845,6 +1071,7 @@ async function importerFichiers(db, journal, fichiers, options = {}) {
     for (const item of analyses) {
       let integresFichier = 0;
 
+      // Intègre une fiche valide dans baseTravail avec détection et résolution de doublon
       const integrerFiche = async (entrante) => {
         let idxMatch = -1;
         let critere = null;
@@ -858,6 +1085,7 @@ async function importerFichiers(db, journal, fichiers, options = {}) {
           }
         }
 
+        // Aucun doublon trouvé : ajout direct
         if (idxMatch === -1) {
           baseTravail.push({ ...entrante });
           stats.ajoutes += 1;
@@ -865,6 +1093,7 @@ async function importerFichiers(db, journal, fichiers, options = {}) {
           return;
         }
 
+        // Doublon trouvé : fusion silencieuse s'il n'y a aucun conflit de valeurs
         const existante = baseTravail[idxMatch];
         const analyse = analyserFusion(existante, entrante);
 
@@ -876,6 +1105,7 @@ async function importerFichiers(db, journal, fichiers, options = {}) {
           return;
         }
 
+        // Doublon avec conflit : demande d'arbitrage interactif [V / M / P / D]
         afficher(formaterConflit(existante, entrante, critere, analyse));
         let choix = null;
         while (!choix) {
@@ -933,6 +1163,7 @@ async function importerFichiers(db, journal, fichiers, options = {}) {
         }
       };
 
+      // Traitement des enregistrements d'un fichier .bp
       if (item.ext === '.bp') {
         for (const enr of item.parsed.enregistrements) {
           stats.lus += 1;
@@ -947,6 +1178,7 @@ async function importerFichiers(db, journal, fichiers, options = {}) {
           await integrerFiche(enr.fiche);
         }
       } else {
+        // Traitement des cartes d'un fichier .vcf (attribution interactive du domaine si manquant)
         for (const carte of item.parsed.cartes) {
           stats.lus += 1;
           const fiche = { ...carte.fiche };
@@ -985,6 +1217,7 @@ async function importerFichiers(db, journal, fichiers, options = {}) {
     if (prompteurCli) prompteurCli.close();
   }
 
+  // Étape 3 : Sauvegarde atomique de la base mise à jour et écriture dans le journal
   if (db && typeof db.save === 'function') {
     db.save(grouperParDomaine(baseTravail));
   }
