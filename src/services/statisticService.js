@@ -75,31 +75,9 @@ function cleRemarque(r) {
     : `?|${normaliserTexte(r.brut)}`;
 }
 
-
-// Liste fermée des 13 domaines (cahier des charges 4.2.5).
-
-const DOMAINES = [
-  'Nettoyage de locaux',
-  'Portiques de sécurité',
-  'Sécurité électronique',
-  'Transport (fret et express)',
-  'Travaux et aménagement',
-  'Véhicules Utilitaires Légers',
-  'Transport',
-  'Comptabilité et gestion',
-  'Cession et transmission entreprise',
-  'Permanence Téléphonique',
-  'Recouvrement amiable et judiciaire',
-  'Boissons et fontaine à eau',
-  'Imprimante Multifonction & Photocopieur',
-];
-
-
 // ============ Fin des outils internes ============
 const fs = require('fs');
 const path = require('path');
-const vega = require('vega');
-const vl = require('vega-lite');
 const { DOMAINES_OFFICIELS: DOMAINES } = require('../models/Database');
 
 
@@ -299,8 +277,13 @@ function specHistogrammeEntreprises(fiches, domaine) {
 }
 
 /** Spec Vega-Lite -> chaîne SVG (rendu 100 % local). */
+/** Spec Vega-Lite -> chaîne SVG (rendu 100 % local). */
 async function genererSVG(specVegaLite) {
-  const vgSpec = vl.compile(specVegaLite).spec;
+  const [{ default: vega }, { compile }] = await Promise.all([
+    import('vega'),
+    import('vega-lite'),
+  ]);
+  const vgSpec = compile(specVegaLite).spec;
   const view = new vega.View(vega.parse(vgSpec), { renderer: 'none' });
   const svg = await view.toSVG();
   view.finalize();
