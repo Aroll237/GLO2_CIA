@@ -125,7 +125,8 @@ module.exports = {
   isValidEmail,
   isValidPhone,
   validateDate,
-  validateRemarques
+  validateRemarques,
+  verifierFichier
 };
 
 const fs = require('fs');

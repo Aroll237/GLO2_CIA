@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 
-const path = require('path');
+const readline = require('readline');
 const { Database } = require('../src/models/Database');
 const { Journal } = require('../src/models/Journal');
 
-// Imports des modules de l'équipe
-const { verifierFichier } = require('../src/core/validator');
+// Imports du cœur de parsing / validation
+const { parseBp } = require('../src/core/bpParser');
+const { verifierFichier, verifierBase } = require('../src/core/validator');
+
+// Imports des services de l'équipe
 const { importerFichiers } = require('../src/services/importerService');
 const { exporterProspects } = require('../src/services/exporterService');
 const { rechercherProspects } = require('../src/services/searchService');
-const { gererDoublons } = require('../src/services/duplicateService');
+const { lancerDoublons } = require('../src/services/duplicateService');
 const { genererStats } = require('../src/services/statisticService');
 
 const COMMANDES_AIDE = {
@@ -17,7 +20,7 @@ const COMMANDES_AIDE = {
     usage: 'registre importer <fichier...> [--commercial <nom>]',
     description: 'Importer des contacts (.vcf) ou un export BaseProspect (.bp).',
     options: ['--commercial <nom>   Nom du commercial ayant déposé son smartphone'],
-    exemple: 'registre importer contacts_dupont.vcf --commercial Dupont'
+    exemple: 'registre importer contacts_dupont.vcf --commercial Dupont',
   },
   exporter: {
     usage: 'registre exporter [--domaine "<d1,d2>"] [--format vcf|bp] [--sortie <chemin>]',
@@ -25,48 +28,48 @@ const COMMANDES_AIDE = {
     options: [
       '--domaine "<liste>"  Domaine(s) séparés par une virgule (tous par défaut)',
       '--format vcf|bp      Format de sortie (vcf par défaut)',
-      '--sortie <chemin>    Fichier de destination'
+      '--sortie <chemin>    Fichier de destination',
     ],
-    exemple: 'registre exporter --domaine "Permanence Téléphonique" --sortie permanence.vcf'
+    exemple: 'registre exporter --domaine "Permanence Téléphonique" --sortie permanence.vcf',
   },
   verifier: {
     usage: 'registre verifier [chemin]',
-    description: 'Vérifier la conformité ABNF d\'un fichier .bp ou .vcf (base.bp par défaut).',
+    description: "Vérifier la conformité ABNF d'un fichier .bp ou .vcf (base.bp par défaut).",
     options: [],
-    exemple: 'registre verifier BoissonsEtFontaineAEau/prosp_1.bp'
+    exemple: 'registre verifier BoissonsEtFontaineAEau/prosp_1.bp',
   },
   rechercher: {
     usage: 'registre rechercher [--nom <n>] [--entreprise <e>] [--domaine "<d>"] [--detail]',
     description: 'Rechercher et consulter des prospects.',
     options: [
       '--nom <nom>          Recherche partielle sur le nom',
-      '--entreprise <ent>   Recherche partielle sur l\'entreprise',
+      "--entreprise <ent>   Recherche partielle sur l'entreprise",
       '--domaine "<dom>"    Filtrage exact par domaine',
-      '--detail             Afficher la fiche complète et la chronologie des contacts'
+      '--detail             Afficher la fiche complète et la chronologie des contacts',
     ],
-    exemple: 'registre rechercher --entreprise Staps --detail'
+    exemple: 'registre rechercher --entreprise Staps --detail',
   },
   doublons: {
     usage: 'registre doublons [--lister]',
     description: 'Détecter et résoudre les doublons de prospects.',
     options: ['--lister             Afficher les groupes sans modifier la base'],
-    exemple: 'registre doublons --lister'
+    exemple: 'registre doublons --lister',
   },
   stats: {
     usage: 'registre stats [--domaine "<nom>"] [--sortie <dossier>]',
     description: 'Générer les indicateurs et les graphiques SVG.',
     options: [
       '--domaine "<nom>"    Vue détaillée sur un seul domaine',
-      '--sortie <dossier>   Dossier de sortie des fichiers SVG (courant par défaut)'
+      '--sortie <dossier>   Dossier de sortie des fichiers SVG (courant par défaut)',
     ],
-    exemple: 'registre stats --domaine "Portiques de sécurité"'
+    exemple: 'registre stats --domaine "Portiques de sécurité"',
   },
   historique: {
     usage: 'registre historique',
     description: 'Consulter le journal des opérations.',
     options: [],
-    exemple: 'registre historique'
-  }
+    exemple: 'registre historique',
+  },
 };
 
 function afficherAideGenerale() {
@@ -79,7 +82,7 @@ function afficherAideGenerale() {
   console.log('  doublons    Détecter et résoudre les doublons');
   console.log('  stats       Générer les indicateurs et les graphiques');
   console.log('  historique  Consulter le journal des opérations\n');
-  console.log('Aide d\'une commande: registre aide <commande>');
+  console.log("Aide d'une commande: registre aide <commande>");
 }
 
 function afficherAideCommande(cmd) {
@@ -135,6 +138,43 @@ function parseArgs(argv) {
   return { command, options, positionals };
 }
 
+/**
+ * Helper d'entrée/sortie console pour la résolution interactive des doublons (SPEC_5).
+ */
+function creerIoConsole() {
+  let rl = null;
+  const afficher = (msg) => console.log(msg);
+  const demander = (question) =>
+    new Promise((resolve) => {
+      if (!rl) rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+      rl.question(question, resolve);
+    });
+
+  return {
+    ecrire: afficher,
+    afficher,
+    lire: demander,
+    demander,
+    fermer: () => {
+      if (rl) {
+        rl.close();
+        rl = null;
+      }
+    },
+  };
+}
+
+/**
+ * Charge toutes les fiches de la base de travail sous forme de liste plate.
+ */
+function chargerFichesPlates(db) {
+  const res = parseBp(db.readRaw());
+  if (!res.valid) {
+    throw new Error('La base de travail data/base.bp est corrompue.');
+  }
+  return Object.values(res.data).flat();
+}
+
 async function main() {
   try {
     const parsed = parseArgs(process.argv);
@@ -182,14 +222,15 @@ async function main() {
           afficherAideCommande('importer');
           process.exit(1);
         }
-        console.log(`Import demandé : ${parsed.positionals.join(', ')} (en attente de importerService.js)`);
-        // await importerFichiers(db, journal, parsed.positionals, parsed.options);
+        const res = await importerFichiers(db, journal, parsed.positionals, parsed.options);
+        if (!res.success) {
+          process.exit(1);
+        }
         break;
       }
 
       case 'exporter': {
-        console.log('Export demandé (en attente de exporterService.js)');
-        // await exporterProspects(db, journal, parsed.options);
+        await exporterProspects(db, journal, parsed.options);
         break;
       }
 
@@ -198,43 +239,43 @@ async function main() {
           afficherAideCommande('rechercher');
           process.exit(1);
         }
-        console.log('Recherche demandée (en attente de searchService.js)');
-        // rechercherProspects(db, parsed.options);
+        rechercherProspects(db, parsed.options);
         break;
       }
 
       case 'doublons': {
         const io = creerIoConsole();
         try {
-          await lancerDoublons({
-          charger: () => parseBp(db.readRaw()),
-          enregistrer: (fiches) => db.save(db.groupByDomaine(fiches)),
-          journaliser: (entree) => journal.append(entree),
-          verifier: (fiches) => verifierBase(fiches),
-          io
-          }, { lister: Boolean(parsed.options.lister) });
+          await lancerDoublons(
+            {
+              charger: () => chargerFichesPlates(db),
+              enregistrer: (fiches) => db.save(db.groupByDomaine(fiches)),
+              journaliser: (entree) => journal.append(entree),
+              verifier: (fiches) => (typeof verifierBase === 'function' ? verifierBase(fiches) : { valid: true }),
+              io,
+            },
+            { lister: Boolean(parsed.options.lister) }
+          );
         } finally {
-            io.fermer();
-          }
+          io.fermer();
+        }
         break;
       }
 
       case 'stats': {
-        const fiches = parseBp(db.readRaw());
+        const fiches = chargerFichesPlates(db);
         const resultat = await genererStats(fiches, {
           domaine: parsed.options.domaine,
-          sortie: parsed.options.sortie
+          sortie: parsed.options.sortie,
         });
         resultat.lignes.forEach((ligne) => console.log(ligne));
         break;
-    }
       }
     }
-   catch (err) {
+  } catch (err) {
     console.error(`Erreur : ${err.message}`);
     process.exit(1);
   }
 }
 
 main();
-

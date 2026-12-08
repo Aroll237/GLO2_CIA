@@ -278,11 +278,15 @@ function specHistogrammeEntreprises(fiches, domaine) {
 
 /** Spec Vega-Lite -> chaîne SVG (rendu 100 % local). */
 /** Spec Vega-Lite -> chaîne SVG (rendu 100 % local). */
+/** Spec Vega-Lite -> chaîne SVG (rendu 100 % local). */
 async function genererSVG(specVegaLite) {
-  const [{ default: vega }, { compile }] = await Promise.all([
+  const [vegaMod, vlMod] = await Promise.all([
     import('vega'),
     import('vega-lite'),
   ]);
+  const vega = vegaMod.View ? vegaMod : vegaMod.default;
+  const compile = vlMod.compile || (vlMod.default && vlMod.default.compile);
+
   const vgSpec = compile(specVegaLite).spec;
   const view = new vega.View(vega.parse(vgSpec), { renderer: 'none' });
   const svg = await view.toSVG();
