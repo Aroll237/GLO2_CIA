@@ -130,12 +130,42 @@ module.exports = {
 };
 
 const fs = require('fs');
+const path = require('path');
 
 function verifierFichier(filePath) {
   if (!fs.existsSync(filePath)) {
-    return { valid: false, errors: [{ line: 0, reason: `Fichier introuvable : ${filePath}` }], domainCount: 0, ficheCount: 0 };
+    return {
+      valid: false,
+      errors: [{ line: 0, reason: `Fichier introuvable : ${filePath}` }],
+      domainCount: 0,
+      ficheCount: 0
+    };
   }
-  const { parseBp } = require('./bpParser');
+
+  const ext = path.extname(filePath).toLowerCase();
   const content = fs.readFileSync(filePath, 'utf8');
-  return parseBp(content);
+
+  if (ext === '.vcf') {
+    const { parseVcard } = require('./vcardParser');
+    const res = parseVcard(content);
+    const domaines = new Set(res.cards.map((c) => c.fiche.domaine).filter(Boolean));
+    return {
+      valid: res.valid,
+      errors: res.errors,
+      domainCount: domaines.size,
+      ficheCount: res.cards.length
+    };
+  }
+
+  if (ext === '.bp') {
+    const { parseBp } = require('./bpParser');
+    return parseBp(content);
+  }
+
+  return {
+    valid: false,
+    errors: [{ line: 0, reason: `Extension non supportée "${ext}" (attendu .bp ou .vcf)` }],
+    domainCount: 0,
+    ficheCount: 0
+  };
 }
