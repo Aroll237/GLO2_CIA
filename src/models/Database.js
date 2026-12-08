@@ -56,31 +56,29 @@ class Database {
    */
   serialize(dataByDomaine) {
     const CRLF = '\r\n';
-    const blocks = [];
+    const lines = [];
 
     for (const domaine of DOMAINES_OFFICIELS) {
       const fiches = dataByDomaine[domaine] || [];
-      const lines = [`### Domaine: ${domaine}`];
+      lines.push(`### Domaine : ${domaine}`);
 
       for (const f of fiches) {
-        lines.push(`Nom: ${f.nom || ''}`);
-        lines.push(`Prénom: ${f.prenom || ''}`);
-        lines.push(`Entreprise: ${f.entreprise || ''}`);
-        lines.push(`Fonction: ${f.fonction || ''}`);
-        lines.push(`Email: ${f.email || ''}`);
-        lines.push(`Téléphone1: ${f.telephone1 || ''}`);
-        lines.push(`Téléphone2: ${f.telephone2 || ''}`);
-        lines.push(`Remarque: ${f.remarque || ''}`);
+        lines.push(`Nom : ${f.nom || ''}`);
+        lines.push(f.prenom ? `Prénom : ${f.prenom}` : 'Prénom :');
+        lines.push(`Entreprise : ${f.entreprise || ''}`);
+        lines.push(f.fonction ? `Fonction : ${f.fonction}` : 'Fonction :');
+        lines.push(f.email ? `Email : ${f.email}` : 'Email :');
+        lines.push(`Téléphone1 : ${f.telephone1 || ''}`);
+        if (f.telephone2) {
+          lines.push(`Téléphone2 : ${f.telephone2}`);
+        }
+        lines.push(f.remarque ? `Remarque : ${f.remarque}` : 'Remarque :');
       }
-
-      lines.push('END');
-      blocks.push(lines.join(CRLF));
     }
 
-    return blocks.join(CRLF) + CRLF;
+    lines.push('END');
+    return lines.join(CRLF) + CRLF;
   }
-
-  // Écriture atomique sécurisée : écrit dans un fichier temporaire puis renomme
 
   save(dataByDomaine) {
     const dir = path.dirname(this.filePath);
@@ -93,6 +91,19 @@ class Database {
 
     fs.writeFileSync(tempPath, content, 'utf8');
     fs.renameSync(tempPath, this.filePath);
+  }
+
+  groupByDomaine(fiches) {
+    const data = {};
+    for (const domaine of DOMAINES_OFFICIELS) {
+      data[domaine] = [];
+    }
+    for (const f of fiches || []) {
+      if (f && f.domaine && data[f.domaine]) {
+        data[f.domaine].push(f);
+      }
+    }
+    return data;
   }
 
   getAllFiches(parseBp) {

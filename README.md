@@ -52,24 +52,23 @@ GLO2_CIA/
 │   └── registre.js                  # Point d'entrée CLI et routage des commandes
 ├── data/
 │   ├── base.bp                      # Base de travail principale (créée automatiquement à l'initialisation)
-│   └── journal.log                  # Journal horodaté des opérations (import, doublons, export)
+│   └── historique.jsonl             # Journal horodaté des opérations (import, doublons, export)
 ├── docs/                            # Documentation technique, grammaires ABNF et cahier des charges
 ├── src/
 │   ├── core/
 │   │   ├── bpParser.js              # Analyseur lexical/syntaxique et validateur de fichiers .bp
 │   │   ├── vcardParser.js           # Analyseur vCard (.vcf 2.1, 3.0, 4.0) + décodage Quoted-Printable
 │   │   ├── normalizer.js            # Normalisation des textes (accents, casse) et téléphones (+33 -> 0...)
-│   │   ├── validator.js             # Validateurs métier (13 domaines, emails, téléphones, dates JJ/MM/AA)
-│   │   └── matcher.js               # Algorithmes de comparaison et détection de doublons
+│   │   └── validator.js             # Validateurs métier (13 domaines, emails, téléphones, dates JJ/MM/AA)
 │   ├── models/
 │   │   ├── Database.js              # Gestion de la base de travail data/base.bp et des 13 domaines officiels
-│   │   └── Journal.js               # Gestion de la traçabilité dans data/journal.log
+│   │   └── Journal.js               # Gestion de la traçabilité dans data/historique.jsonl
 │   └── services/
 │       ├── importerService.js       # Importation transactionnelle (.bp / .vcf) et résolution interactive
 │       ├── exporterService.js       # Exportation filtrée (.vcf 4.0 / .bp) sans écrasement de fichiers
 │       ├── searchService.js         # Recherche multicritères et chronologie des échanges
 │       ├── duplicateService.js      # Détection et fusion interactive des fiches en doublon
-│       └── statsService.js          # Calculs statistiques et génération de graphiques SVG (Vega-Lite)
+│       └── statisticService.js      # Calculs statistiques et génération de graphiques SVG (Vega-Lite)
 ├── tests/                           # Suite de tests unitaires Jasmine et jeux de données de test
 └── package.json
 ```
@@ -95,7 +94,7 @@ node bin/registre.js verifier
 ```
 
 ### 4.3 Importer des prospects (`importer`)
-Importe un ou plusieurs fichiers `.bp` ou `.vcf` dans la base de travail `data/base.bp` et enregistre l'opération dans `data/journal.log` :
+Importe un ou plusieurs fichiers `.bp` ou `.vcf` dans la base de travail `data/base.bp` et enregistre l'opération dans `data/historique.jsonl` :
 ```bash
 node bin/registre.js importer prospects_salon.bp contacts_mobile.vcf --commercial "Dupont"
 ```

@@ -192,14 +192,17 @@ function parseVcard(content) {
     // 2. Clôture d'un bloc END:VCARD et construction de la fiche prospect
     if (upper === 'END:VCARD') {
       if (currentCard === null) {
-        errors.push({ line: lineNum, reason: `ligne non reconnue "${text}"` });
+        errors.push({ line: lineNum, reason: `ligne non reconnue : "${text}"` });
         continue;
       }
       if (!hasVersion) {
         errors.push({ line: currentCard.startLine, reason: 'champ VERSION manquant' });
       }
-      if (!currentCard.fn && !currentCard.n) {
-        errors.push({ line: lineNum, reason: 'champ N ou FN manquant' });
+      if (!currentCard.fn) {
+        errors.push({ line: lineNum, reason: 'champ FN manquant' });
+      }
+      if (!currentCard.n) {
+        errors.push({ line: lineNum, reason: 'champ N manquant' });
       }
 
       const fiche = buildFicheFromCard(currentCard);
@@ -213,14 +216,14 @@ function parseVcard(content) {
     }
 
     if (currentCard === null) {
-      errors.push({ line: lineNum, reason: `ligne non reconnue "${text}"` });
+      errors.push({ line: lineNum, reason: `ligne non reconnue : "${text}"` });
       continue;
     }
 
     // 3. Analyse d'une propriété "PROPRIETE;PARAM1=VAL1:valeur"
     const colonIdx = text.indexOf(':');
     if (colonIdx === -1) {
-      errors.push({ line: lineNum, reason: `ligne non reconnue "${text}"` });
+      errors.push({ line: lineNum, reason: `ligne non reconnue : "${text}"` });
       continue;
     }
 
