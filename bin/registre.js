@@ -143,12 +143,35 @@ function parseArgs(argv) {
  */
 function creerIoConsole() {
   let rl = null;
-  const afficher = (msg) => console.log(msg);
-  const demander = (question) =>
-    new Promise((resolve) => {
-      if (!rl) rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-      rl.question(question, resolve);
+  const queue = [];
+  const waiters = [];
+  let closed = false;
+
+  const ensure = () => {
+    if (rl) return;
+    rl = readline.createInterface({
+      input: process.stdin,
+      output: process.stdout,
+      terminal: Boolean(process.stdin.isTTY),
     });
+    rl.on('line', (line) => {
+      if (waiters.length > 0) waiters.shift().resolve(line);
+      else queue.push(line);
+    });
+    rl.on('close', () => {
+      closed = true;
+      while (waiters.length > 0) waiters.shift().reject(new Error('Entrée interrompue.'));
+    });
+  };
+
+  const afficher = (msg) => console.log(msg);
+  const demander = (question) => {
+    ensure();
+    process.stdout.write(question);
+    if (queue.length > 0) return Promise.resolve(queue.shift());
+    if (closed) return Promise.reject(new Error('Entrée interrompue.'));
+    return new Promise((resolve, reject) => waiters.push({ resolve, reject }));
+  };
 
   return {
     ecrire: afficher,
@@ -194,10 +217,18 @@ async function main() {
       process.exit(1);
     }
 
-    // Initialisation automatique de la base de travail si absente (SPEC_9)
     const db = new Database();
     const journal = new Journal();
     db.initIfNotExists();
+
+    if (parsed.command !== 'verifier') {
+      const checkBase = verifierFichier(db.filePath);
+      if (!checkBase.valid) {
+        checkBase.errors.forEach((e) => console.error(`Ligne ${e.line} : ${e.reason}`));
+        console.error(`${checkBase.errors.length} erreur(s), fichier non valide.`);
+        process.exit(1);
+      }
+    }
 
     switch (parsed.command) {
       case 'historique': {
@@ -252,7 +283,7 @@ async function main() {
               charger: () => chargerFichesPlates(db),
               enregistrer: (fiches) => db.save(db.groupByDomaine(fiches)),
               journaliser: (entree) => journal.append(entree),
-              verifier: (fiches) => (typeof verifierBase === 'function' ? verifierBase(fiches) : { valid: true }),
+              verifier: (fiches) => parseBp(db.serialize(db.groupByDomaine(fiches))),
               io,
             },
             { lister: Boolean(parsed.options.lister) }
