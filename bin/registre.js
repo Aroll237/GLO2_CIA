@@ -210,9 +210,10 @@ async function main() {
         const res = verifierFichier(cible);
         if (!res.valid) {
           res.errors.forEach((e) => console.error(`Ligne ${e.line} : ${e.reason}`));
+          console.error(`${res.errors.length} erreur(s), fichier non valide.`);
           process.exit(1);
         }
-        console.log(`Fichier valide (${res.domainCount} domaines, ${res.ficheCount} fiches).`);
+        console.log(`Fichier valide : ${res.domainCount} domaine(s), ${res.ficheCount} fiche(s)`);
         break;
       }
 

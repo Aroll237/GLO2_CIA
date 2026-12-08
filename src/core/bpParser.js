@@ -36,8 +36,7 @@ function parseBp(content) {
     return { valid: false, errors: [{ line: 1, reason: 'contenu vide' }], data, domainCount, ficheCount };
   }
 
-  // Normalise les fins de ligne Windows (\r\n) en Unix (\n) et retire l'éventuelle ligne vide finale
-  const lines = String(content).replace(/\r\n/g, '\n').split('\n');
+  const lines = String(content).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
   if (lines.length > 0 && lines[lines.length - 1] === '') {
     lines.pop();
   }
@@ -89,14 +88,13 @@ function parseBp(content) {
     // Ignore les lignes vides (séparateurs visuels entre fiches)
     if (line.trim() === '') continue;
 
-    // 1. Détection de l'ouverture d'un bloc domaine
-    if (line.startsWith('### Domaine:')) {
+    const domMatch = /^###\s*Domaine\s*:(.*)$/.exec(line);
+    if (domMatch) {
       if (currentDomaine !== null) {
         flushFiche(lineNum);
-        errors.push({ line: lineNum, reason: 'END manquant' });
       }
 
-      const domName = line.slice('### Domaine:'.length).trim();
+      const domName = domMatch[1].trim();
       domainCount++;
       if (!isValidDomain(domName)) {
         errors.push({ line: lineNum, reason: `domaine "${domName}" inconnu` });
@@ -131,7 +129,7 @@ function parseBp(content) {
       continue;
     }
 
-    const prefix = line.slice(0, colonIdx + 1);
+    const prefix = line.slice(0, colonIdx).trim() + ':';
     const rawValue = line.slice(colonIdx + 1).trim();
 
     // Un nouveau champ "Nom:" déclenche la clôture automatique de la fiche précédente
