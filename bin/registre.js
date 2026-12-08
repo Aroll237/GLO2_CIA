@@ -73,16 +73,16 @@ const COMMANDES_AIDE = {
 };
 
 function afficherAideGenerale() {
-  console.log('Usage: registre <commande> [options]\n');
-  console.log('Commandes:');
+  console.log('Usage : registre <commande> [options]');
+  console.log('Commandes :');
   console.log('  importer    Importer des contacts (.vcf) ou un export BaseProspect (.bp)');
   console.log('  exporter    Exporter des prospects en .vcf ou .bp');
   console.log('  verifier    Vérifier un fichier .bp ou .vcf');
   console.log('  rechercher  Rechercher et consulter des prospects');
   console.log('  doublons    Détecter et résoudre les doublons');
   console.log('  stats       Générer les indicateurs et les graphiques');
-  console.log('  historique  Consulter le journal des opérations\n');
-  console.log("Aide d'une commande: registre aide <commande>");
+  console.log('  historique  Consulter le journal des opérations');
+  console.log("Aide d'une commande : registre aide <commande>");
 }
 
 function afficherAideCommande(cmd) {
@@ -92,13 +92,13 @@ function afficherAideCommande(cmd) {
     afficherAideGenerale();
     process.exit(1);
   }
-  console.log(`Usage: ${info.usage}`);
+  console.log(`Usage : ${info.usage}`);
   console.log(info.description);
   if (info.options.length > 0) {
-    console.log('Options:');
+    console.log('Options :');
     info.options.forEach((opt) => console.log(`  ${opt}`));
   }
-  console.log(`Exemple: ${info.exemple}`);
+  console.log(`Exemple : ${info.exemple}`);
 }
 
 function parseArgs(argv) {

@@ -108,7 +108,7 @@ function parseBp(content) {
     // 2. Détection de la fermeture d'un bloc domaine
     if (line.trim() === 'END') {
       if (currentDomaine === null) {
-        errors.push({ line: lineNum, reason: `ligne non reconnue "${line}"` });
+        errors.push({ line: lineNum, reason: `ligne non reconnue : "${line}"` });
         continue;
       }
       flushFiche(lineNum);
@@ -118,14 +118,14 @@ function parseBp(content) {
 
     // Toute autre ligne en dehors d'un bloc ### Domaine: ... END est interdite
     if (currentDomaine === null) {
-      errors.push({ line: lineNum, reason: `ligne non reconnue "${line}"` });
+      errors.push({ line: lineNum, reason: `ligne non reconnue : "${line}"` });
       continue;
     }
 
     // 3. Extraction du couple "Préfixe: valeur"
     const colonIdx = line.indexOf(':');
     if (colonIdx === -1) {
-      errors.push({ line: lineNum, reason: `ligne non reconnue "${line}"` });
+      errors.push({ line: lineNum, reason: `ligne non reconnue : "${line}"` });
       continue;
     }
 
@@ -171,7 +171,7 @@ function parseBp(content) {
       if (isKnownLabel) {
         errors.push({ line: lineNum, reason: `champ ${prefix.slice(0, -1)} inattendu à cette position` });
       } else {
-        errors.push({ line: lineNum, reason: `ligne non reconnue "${line}"` });
+        errors.push({ line: lineNum, reason: `ligne non reconnue : "${line}"` });
       }
       continue;
     }
